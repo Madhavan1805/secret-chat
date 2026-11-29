@@ -4,7 +4,6 @@ import { errMsg, formatListTime } from './config';
 import { Avatar, Tags, KV, dt, dd, seen } from './AdminParts';
 
 const FILTERS = [['all', 'All'], ['reported', 'Reported'], ['banned', 'Banned'], ['verified', 'Verified']];
-const cancelled = (v) => v === null || v === undefined || v === false;
 
 // ------------------------------------------------------------------ list of every account
 export function UsersTab({ ask, onChanged, openId, setOpenId }) {
@@ -49,45 +48,22 @@ function UserDetail({ id, ask, onBack, onChanged }) {
   const load = useCallback(() => api.get(`admin-api/users/${id}/`).then((r) => setD(r.data)).catch((e) => ask({ type: 'alert', title: errMsg(e, 'Could not load') })), [id, ask]);
   useEffect(() => { load(); }, [load]);
 
-  const call = async (url, body, okMsg) => {
-    setBusy(true);
-    try { await api.post(url, { user_id: id, ...body }); await load(); onChanged(); if (okMsg) ask({ type: 'alert', title: okMsg }); setBusy(false); return true; } catch (e) { ask({ type: 'alert', title: errMsg(e, 'Could not do that') }); }
-    setBusy(false);
-    return false;
-  };
-  const confirmCall = async (url, title, message, okText, danger, okMsg, body = {}) => {
-    const ok = await ask({ type: 'confirm', title, message, okText, danger });
-    if (ok) return call(url, body, okMsg);
-    return false;
-  };
-
+  // every action opens its own page inside the panel (form or confirm), shows the result there, and has a Back button
+  const [act, setAct] = useState(null);
+  const go = (def) => setAct(def);
+  const confirmCall = (url, title, message, okText, danger, okMsg, body = {}) => go({ url, title, desc: message, okText: okText || 'Confirm', danger, doneMsg: okMsg || 'Done', body });
+  
   if (!d) return <><button type="button" className="adm-back" onClick={onBack}>‹ Users</button><p className="adm-empty">Loading…</p></>;
 
-  const warn = async () => {
-    const text = await ask({ type: 'prompt', title: `Warn ${d.username}`, message: 'They get this as a message from the official ChatzyTeam account and as a phone notification.', initial: '', maxLength: 500, okText: 'Send warning' });
-    if (!cancelled(text) && String(text).trim()) call('admin-api/users/warn/', { text }, 'Warning sent');
-  };
-  const sendMessage = async () => {
-    const text = await ask({ type: 'prompt', title: `Message ${d.username}`, message: 'Sent to their chat from your account. You do not need to be friends, and they can reply.', initial: '', maxLength: 500, okText: 'Send' });
-    if (!cancelled(text) && String(text).trim()) call('admin-api/users/message/', { content: String(text).trim() }, 'Message sent');
-  };
-  const setPassword = async () => {
-    const pw = await ask({ type: 'prompt', title: `New password for ${d.username}`, message: 'At least 6 characters. They are signed out everywhere and must log in with this. Tell it to them privately.', initial: '', maxLength: 40, okText: 'Set password' });
-    if (!cancelled(pw) && String(pw).length) call('admin-api/users/password/', { password: pw }, 'Password changed');
-  };
-  const ban = async () => {
-    const len = await ask({ type: 'choice', title: `Ban ${d.username}`, message: 'For how long?', choices: [
-      { label: '⏱ 1 day', value: '1' }, { label: '📅 7 days', value: '7' }, { label: '🗓 30 days', value: '30' }, { label: '🚫 Permanent', value: '0' }] });
-    if (cancelled(len)) return;
-    const reason = await ask({ type: 'prompt', title: 'Reason (shown to them)', initial: '', maxLength: 200, okText: 'Ban', danger: true });
-    if (cancelled(reason)) return;
-    call('admin-api/users/ban/', { days: Number(len), reason });
-  };
-  const remove = async () => {
-    const ok = await ask({ type: 'confirm', title: `Delete ${d.username} for good?`, message: 'Their account, chats, messages and media are removed. This cannot be undone.', okText: 'Delete', danger: true });
-    if (!ok) return;
-    if (await call('admin-api/users/delete/', {})) onBack();
-  };
+  const warn = () => go({ url: 'admin-api/users/warn/', title: `Warn ${d.username}`, desc: 'They get this as a message from the official ChatzyTeam account and as a phone notification.', field: 'text', placeholder: 'Write the warning', okText: 'Send warning', doneMsg: 'Warning sent', map: (v) => ({ text: v }) });
+  const sendMessage = () => go({ url: 'admin-api/users/message/', title: `Message ${d.username}`, desc: 'Sent to their chat from your account. You do not need to be friends, and they can reply.', field: 'text', placeholder: 'Write a message', okText: 'Send message', doneMsg: 'Message sent', map: (v) => ({ content: v }) });
+  const setPassword = () => go({ url: 'admin-api/users/password/', title: `New password for ${d.username}`, desc: 'At least 6 characters. They are signed out everywhere and must log in with this. Tell it to them privately.', field: 'password', placeholder: 'New password', okText: 'Set password', doneMsg: 'Password changed', min: 6, map: (v) => ({ password: v }) });
+  const ban = () => go({ url: 'admin-api/users/ban/', title: `Ban ${d.username}`, desc: 'Choose how long. They are signed out and see your reason.', field: 'ban', okText: 'Ban', danger: true, doneMsg: `${d.username} is banned` });
+  const remove = () => go({ url: 'admin-api/users/delete/', title: `Delete ${d.username} for good?`, desc: 'Their account, chats, messages and media are removed. This cannot be undone.', okText: 'Delete account', danger: true, doneMsg: 'Account deleted', leave: true });
+
+  if (act) {
+    return <ActionPage act={act} id={id} onBack={() => { const leave = act.leave && act.finished; setAct(null); if (leave) onBack(); else { load(); onChanged(); } }} markDone={() => { act.finished = true; }} />;
+  }
 
   const mine = d.admin_source === 'env';
   const A = ({ icon, label, onClick, danger, hide }) => (hide ? null : <button type="button" className={`adm-act${danger ? ' danger' : ''}`} disabled={busy} onClick={onClick}><i>{icon}</i>{label}</button>);
@@ -113,7 +89,7 @@ function UserDetail({ id, ask, onBack, onChanged }) {
       <div className="adm-acts">
         <A icon="💬" label="Message" onClick={sendMessage} hide={d.is_admin} />
         <A icon="⚠️" label="Warn" onClick={warn} hide={d.is_admin} />
-        <A icon="✓" label={d.is_verified ? 'Remove tick' : 'Verify'} onClick={() => call('admin-api/users/verify/', { verified: !d.is_verified })} />
+        <A icon="✓" label={d.is_verified ? 'Remove tick' : 'Verify'} onClick={() => confirmCall('admin-api/users/verify/', d.is_verified ? `Remove the tick from ${d.username}?` : `Verify ${d.username}?`, 'The blue tick shows next to their name.', d.is_verified ? 'Remove tick' : 'Verify', false, d.is_verified ? 'Tick removed' : 'Verified', { verified: !d.is_verified })} />
         <A icon="🛡" label={d.is_admin ? 'Remove admin' : 'Make admin'} onClick={() => confirmCall('admin-api/users/admin/',
           d.is_admin ? `Remove admin from ${d.username}?` : `Make ${d.username} an admin?`,
           d.is_admin ? '' : 'They can see this panel, ban people and delete accounts.', d.is_admin ? 'Remove' : 'Make admin', false, null, { make: !d.is_admin })} />
@@ -188,6 +164,59 @@ function UserDetail({ id, ask, onBack, onChanged }) {
       <div className="adm-card">
         {d.log.map((l, i) => <div key={i} className="adm-log"><b>{l.action}</b> by {l.admin} · {dt(l.at)}{l.detail ? <><br /><span className="adm-sub">{l.detail}</span></> : null}</div>)}
         {!d.log.length && <p className="adm-sub" style={{ margin: 0 }}>Nothing yet.</p>}
+      </div>
+    </>
+  );
+}
+
+
+// ------------------------------------------------------------------ one admin action as its own page
+function ActionPage({ act, id, onBack, markDone }) {
+  const [val, setVal] = useState('');
+  const [days, setDays] = useState('7');
+  const [reason, setReason] = useState('');
+  const [state, setState] = useState('idle');          // idle | busy | done | error
+  const [msg, setMsg] = useState('');
+  const need = act.field === 'text' || act.field === 'password';
+  const ready = !need || (act.min ? val.length >= act.min : val.trim().length > 0);
+
+  const submit = async () => {
+    setState('busy'); setMsg('');
+    let body = act.body || {};
+    if (act.map) body = act.map(act.field === 'password' ? val : val.trim());
+    if (act.field === 'ban') body = { days: Number(days), reason: reason.trim() };
+    try {
+      await api.post(act.url, { user_id: id, ...body });
+      markDone(); setState('done'); setMsg(act.doneMsg || 'Done');
+    } catch (e) { setState('error'); setMsg(errMsg(e, 'Could not do that. Try again.')); }
+  };
+
+  return (
+    <>
+      <button type="button" className="adm-back" onClick={onBack}>‹ Back</button>
+      <div className="adm-card">
+        <h3 style={{ margin: '0 0 6px', fontSize: 19 }}>{act.title}</h3>
+        {act.desc && <p className="adm-sub">{act.desc}</p>}
+        {state !== 'done' && need && (
+          <input className="adm-input" style={{ marginTop: 8 }} autoFocus maxLength={act.field === 'password' ? 40 : 500}
+            placeholder={act.placeholder} value={val} onChange={(e) => setVal(e.target.value)} aria-label={act.title} />
+        )}
+        {state !== 'done' && act.field === 'ban' && (
+          <>
+            <div className="adm-chips" style={{ marginTop: 8 }}>
+              {[['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['0', 'Permanent']].map(([k, l]) => (
+                <button key={k} type="button" className={`adm-chip${days === k ? ' on' : ''}`} onClick={() => setDays(k)}>{l}</button>
+              ))}
+            </div>
+            <input className="adm-input" placeholder="Reason (shown to them)" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
+          </>
+        )}
+        {state === 'done' && <p style={{ color: '#30c060', fontWeight: 700, margin: '10px 0 0' }}>✓ {msg}</p>}
+        {state === 'error' && <p style={{ color: '#ff6b70', margin: '10px 0 0' }}>{msg}</p>}
+        <div className="adm-row">
+          {state !== 'done' && <button type="button" className={`adm-btn${act.danger ? ' danger' : ''}`} disabled={state === 'busy' || !ready} onClick={submit}>{state === 'busy' ? 'Please wait…' : act.okText}</button>}
+          <button type="button" className="adm-btn ghost" onClick={onBack}>{state === 'done' ? 'Done' : 'Cancel'}</button>
+        </div>
       </div>
     </>
   );
