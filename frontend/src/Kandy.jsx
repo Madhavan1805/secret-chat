@@ -1,21 +1,34 @@
 // Kandy: the built-in AI friend. Talks to /api/kandy/ (the Groq key lives on the server, never in the app).
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BiArrowBack, BiSend, BiMicrophone, BiStop, BiVolumeFull, BiVolumeMute, BiTrash } from 'react-icons/bi';
+import { BiArrowBack, BiSend, BiMicrophone, BiMicrophoneOff, BiStop, BiVolumeFull, BiVolumeMute, BiTrash, BiX, BiImageAlt } from 'react-icons/bi';
 import api from './api';
 import { errMsg } from './config';
+import { KandyOrb } from './KandyOrb';
 import { THEME_CSS, resolveTheme, getAppTheme, themeVars, paintPage } from './theme';
 
-const SUGGESTIONS = ['Hi Kandy, ena panra?', 'Oru joke sollu', 'Tamil la pesu', 'Explain AI in simple words'];
+const SUGGESTIONS = ['Hi Kandy, ena panra?', 'Oru joke sollu', 'Tamil la pesu', '/imagine a cat astronaut on the moon'];
+const IMAGINE = /^\s*(?:\/imagine|imagine|draw|\/draw)\s+(.{3,300})$/i;
+// free image generator that needs no key; the picture is fetched straight from it by the phone
+const imageUrl = (prompt) => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
+const sayAsync = (reply) => new Promise((resolve) => {
+  const synth = window.speechSynthesis;
+  if (!synth || !reply) return resolve(false);
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(reply);
+  const want = isTamil(reply) ? 'ta' : 'en';
+  const v = synth.getVoices().find((x) => x.lang.toLowerCase().startsWith(want));
+  if (!v && want === 'ta') return resolve(false);   // no Tamil voice installed: show the text instead
+  if (v) { u.voice = v; u.lang = v.lang; }
+  const guard = setTimeout(() => { synth.cancel(); resolve(true); }, Math.min(60000, 4000 + reply.length * 120));
+  u.onend = u.onerror = () => { clearTimeout(guard); resolve(true); };
+  synth.speak(u);
+});
 const isTamil = (s) => /[஀-௿]/.test(s || '');
 const keyFor = () => { try { return `kandy_chat_v1:${localStorage.getItem('username') || 'me'}`; } catch (e) { return 'kandy_chat_v1:me'; } };
 const load = () => { try { const v = JSON.parse(localStorage.getItem(keyFor()) || '[]'); return Array.isArray(v) ? v.slice(-60) : []; } catch (e) { return []; } };
 const save = (m) => { try { localStorage.setItem(keyFor(), JSON.stringify(m.slice(-60))); } catch (e) { /* storage full or blocked */ } };
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
-
-export function KandyOrb({ size = 40 }) {
-  return <span className="kd-orb" style={{ width: size, height: size }} aria-hidden="true" />;
-}
 
 export default function Kandy() {
   const navigate = useNavigate();
@@ -27,65 +40,126 @@ export default function Kandy() {
   const [speakOn, setSpeakOn] = useState(() => { try { return localStorage.getItem('kandy_speak') === '1'; } catch (e) { return false; } });
   const [listening, setListening] = useState(false);
   const [micLang, setMicLang] = useState(() => { try { return localStorage.getItem('kandy_mic') || 'en-IN'; } catch (e) { return 'en-IN'; } });
+  const [live, setLive] = useState(false);
+  const [liveState, setLiveState] = useState('listening');   // listening | thinking | speaking | paused
+  const [caption, setCaption] = useState('');
   const endRef = useRef(null);
   const recRef = useRef(null);
   const taRef = useRef(null);
+  const msgsRef = useRef(msgs);
+  const liveRef = useRef(false);
+  const pausedRef = useRef(false);
+  const langRef = useRef(micLang);
+  msgsRef.current = msgs; langRef.current = micLang;
 
   useEffect(() => { paintPage(T); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { save(msgs); }, [msgs]);
   useEffect(() => { endRef.current && endRef.current.scrollIntoView({ block: 'end' }); }, [msgs, busy]);
-  useEffect(() => () => { try { recRef.current && recRef.current.abort(); window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }, []);
+  useEffect(() => () => {
+    liveRef.current = false;
+    try { recRef.current && recRef.current.abort(); window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  }, []);
 
   const grow = () => { const el = taRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
   useEffect(grow, [text]);
 
-  const say = useCallback((reply) => {
-    const synth = window.speechSynthesis;
-    if (!synth || !reply) return;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(reply);
-    const want = isTamil(reply) ? 'ta' : 'en';
-    const v = synth.getVoices().find((x) => x.lang.toLowerCase().startsWith(want));
-    if (!v && want === 'ta') return;   // no Tamil voice installed: stay silent rather than mis-pronounce
-    if (v) { u.voice = v; u.lang = v.lang; }
-    synth.speak(u);
-  }, []);
+  const stopVoice = () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+
+  // One turn: add the user's line, get Kandy's answer (or a picture), add it. Returns the spoken-friendly reply text.
+  const ask = async (q, { voice = false } = {}) => {
+    const prev = msgsRef.current;
+    const img = IMAGINE.exec(q);
+    const userMsg = { role: 'user', content: q };
+    if (img) {
+      const reply = { role: 'assistant', content: `Here's "${img[1].trim()}"`, image: imageUrl(img[1].trim()) };
+      setMsgs([...prev, userMsg, reply]);
+      return reply.content;
+    }
+    const next = [...prev, userMsg];
+    setMsgs(next); setBusy(true); setErr('');
+    try {
+      const history = next.filter((m) => !m.image).slice(-12).map((m) => ({ role: m.role, content: m.content }));
+      const res = await api.post('kandy/', { messages: history, voice });
+      const reply = (res.data && res.data.reply) || '';
+      setMsgs((m) => [...m, { role: 'assistant', content: reply }]);
+      return reply;
+    } catch (e) {
+      setErr(errMsg(e, "Kandy can't reach her brain right now."));
+      return '';
+    } finally { setBusy(false); }
+  };
 
   const send = async (raw) => {
     const q = (raw ?? text).trim();
     if (!q || busy) return;
-    setErr(''); setText('');
-    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
-    const next = [...msgs, { role: 'user', content: q }];
-    setMsgs(next); setBusy(true);
-    try {
-      const res = await api.post('kandy/', { messages: next.slice(-12) });
-      const reply = (res.data && res.data.reply) || '';
-      setMsgs((m) => [...m, { role: 'assistant', content: reply }]);
-      if (speakOn) say(reply);
-    } catch (e) {
-      setErr(errMsg(e, "Kandy can't reach her brain right now."));
-    } finally { setBusy(false); }
+    setText(''); stopVoice();
+    const reply = await ask(q);
+    if (reply && speakOn) sayAsync(reply);
   };
 
-  const dictate = () => {
+  // ---- voice typing (one phrase -> send) ----
+  const listenOnce = (lang, onText) => new Promise((resolve, reject) => {
+    const rec = new SR();
+    rec.lang = lang; rec.interimResults = true; rec.continuous = false;
+    let finalText = '', interim = '', code = '';
+    rec.onresult = (e) => {
+      interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) finalText += t; else interim += t; }
+      onText && onText((finalText + interim).trim());
+    };
+    rec.onerror = (e) => { code = e.error; };
+    rec.onend = () => { recRef.current = null; (code && code !== 'no-speech' && code !== 'aborted') ? reject(new Error(code)) : resolve((finalText || interim).trim()); };
+    recRef.current = rec;
+    try { rec.start(); } catch (e) { reject(e); }
+  });
+  const micMessage = (c) => (c === 'not-allowed' || c === 'service-not-allowed' ? 'Microphone is blocked. Allow it in your browser settings.'
+    : c === 'audio-capture' ? 'No microphone found.' : c === 'network' ? 'Voice needs an internet connection in this browser.' : `The microphone stopped (${c}).`);
+
+  const dictate = async () => {
     if (!SR) { setErr('This browser has no voice typing. Try Chrome or Edge.'); return; }
     if (listening) { recRef.current && recRef.current.stop(); return; }
-    const rec = new SR();
-    rec.lang = micLang; rec.interimResults = true; rec.continuous = false;
-    let finalText = '';
-    rec.onresult = (e) => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) finalText += t; else interim += t; }
-      setText((finalText + interim).trim());
-    };
-    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') setErr('Microphone is blocked. Allow it in your browser settings.'); };
-    rec.onend = () => { setListening(false); recRef.current = null; if (finalText.trim()) send(finalText); };
-    recRef.current = rec; setListening(true); setErr('');
-    try { rec.start(); } catch (e) { setListening(false); }
+    stopVoice(); setListening(true); setErr('');
+    let heard = '';
+    try { heard = await listenOnce(micLang, setText); } catch (e) { setErr(micMessage(e.message)); }
+    setListening(false);
+    if (heard) { setText(''); const reply = await ask(heard); if (reply && speakOn) sayAsync(reply); }
   };
 
-  const toggleSpeak = () => { const v = !speakOn; setSpeakOn(v); try { localStorage.setItem('kandy_speak', v ? '1' : '0'); } catch (e) { /* ignore */ } if (!v) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } } };
+  // ---- Live: hands-free voice conversation (listen -> think -> speak -> listen ...) ----
+  const endLive = () => {
+    liveRef.current = false; setLive(false); setCaption('');
+    try { recRef.current && recRef.current.abort(); } catch (e) { /* ignore */ }
+    stopVoice();
+  };
+  const startLive = async () => {
+    if (!SR) { setErr('Live voice needs Chrome or Edge.'); return; }
+    if (liveRef.current) return;
+    liveRef.current = true; pausedRef.current = false; setLive(true); setErr(''); stopVoice();
+    let misses = 0;
+    while (liveRef.current) {
+      if (pausedRef.current) { setLiveState('paused'); await new Promise((r) => setTimeout(r, 300)); continue; }
+      setLiveState('listening'); setCaption('');
+      let heard = '';
+      try { heard = await listenOnce(langRef.current, setCaption); }
+      catch (e) { setErr(micMessage(e.message)); break; }
+      if (!liveRef.current) break;
+      if (!heard) { misses += 1; if (misses >= 6) { setErr('I could not hear anything, so Live stopped.'); break; } await new Promise((r) => setTimeout(r, 250)); continue; }
+      misses = 0;
+      setLiveState('thinking'); setCaption(heard);
+      const reply = await ask(heard, { voice: true });
+      if (!liveRef.current) break;
+      if (reply) { setLiveState('speaking'); setCaption(reply); await sayAsync(reply); }
+      else if (err) await new Promise((r) => setTimeout(r, 800));
+    }
+    liveRef.current = false; setLive(false); setCaption(''); stopVoice();
+  };
+  const togglePause = () => {
+    pausedRef.current = !pausedRef.current;
+    if (pausedRef.current) { try { recRef.current && recRef.current.abort(); } catch (e) { /* ignore */ } stopVoice(); setLiveState('paused'); }
+  };
+  const interrupt = () => { if (liveState === 'speaking') stopVoice(); };   // tap the orb to cut Kandy off
+
+  const toggleSpeak = () => { const v = !speakOn; setSpeakOn(v); try { localStorage.setItem('kandy_speak', v ? '1' : '0'); } catch (e) { /* ignore */ } if (!v) stopVoice(); };
   const toggleLang = () => { const v = micLang === 'en-IN' ? 'ta-IN' : 'en-IN'; setMicLang(v); try { localStorage.setItem('kandy_mic', v); } catch (e) { /* ignore */ } };
   const clear = () => { if (msgs.length && window.confirm('Clear this chat with Kandy?')) { setMsgs([]); setErr(''); } };
 
@@ -94,9 +168,10 @@ export default function Kandy() {
       <style>{THEME_CSS}</style>
       <style>{KD_CSS}</style>
       <header className="kd-head">
-        <button type="button" className="sc-iconbtn" aria-label="Back" onClick={() => navigate('/home')}><BiArrowBack /></button>
+        <button type="button" className="sc-iconbtn" aria-label="Back" onClick={() => { endLive(); navigate('/home'); }}><BiArrowBack /></button>
         <KandyOrb size={40} />
         <div className="kd-title"><b>Kandy</b><small>{busy ? 'typing…' : 'AI friend'}</small></div>
+        <button type="button" className="kd-livebtn" onClick={startLive} aria-label="Start live voice conversation"><KandyOrb size={20} /> Live</button>
         <button type="button" className={`sc-iconbtn${speakOn ? ' on' : ''}`} aria-label={speakOn ? 'Turn voice replies off' : 'Turn voice replies on'} aria-pressed={speakOn} onClick={toggleSpeak}>{speakOn ? <BiVolumeFull /> : <BiVolumeMute />}</button>
         <button type="button" className="sc-iconbtn" aria-label="Clear chat" onClick={clear}><BiTrash /></button>
       </header>
@@ -106,14 +181,17 @@ export default function Kandy() {
           <div className="kd-hello">
             <KandyOrb size={84} />
             <h2>Hello, I'm Kandy</h2>
-            <p>Un AI friend. Edhu venaalum kelu machan, Tamil-lum English-lum pesuven.</p>
+            <p>Un AI friend. Edhu venaalum kelu machan. Tap Live to talk, or type /imagine to get a picture.</p>
             <div className="kd-chips">{SUGGESTIONS.map((s) => <button key={s} type="button" className="kd-chip" onClick={() => send(s)}>{s}</button>)}</div>
           </div>
         )}
         {msgs.map((m, i) => (
           <div key={i} className={`kd-msg ${m.role === 'user' ? 'me' : 'bot'}`}>
             {m.role !== 'user' && <KandyOrb size={26} />}
-            <div className="kd-bubble">{m.content}</div>
+            <div className="kd-bubble">
+              {m.image && <KandyImage src={m.image} alt={m.content} />}
+              {m.content}
+            </div>
           </div>
         ))}
         {busy && <div className="kd-msg bot"><KandyOrb size={26} /><div className="kd-bubble kd-dots" aria-label="Kandy is typing"><i /><i /><i /></div></div>}
@@ -122,26 +200,49 @@ export default function Kandy() {
       </main>
 
       <footer className="kd-bar">
-        <button type="button" className="kd-lang" onClick={toggleLang} aria-label={`Voice typing language: ${micLang === 'ta-IN' ? 'Tamil' : 'English'}. Tap to switch`}>{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
-        <textarea ref={taRef} rows={1} value={text} placeholder="Ask Kandy anything" aria-label="Message Kandy"
+        <button type="button" className="kd-lang" onClick={toggleLang} aria-label={`Voice language: ${micLang === 'ta-IN' ? 'Tamil' : 'English'}. Tap to switch`}>{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
+        <textarea ref={taRef} rows={1} value={text} placeholder="Ask Kandy, or /imagine a picture" aria-label="Message Kandy"
           onChange={(e) => setText(e.target.value.slice(0, 1000))}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <button type="button" className={`sc-iconbtn${listening ? ' on' : ''}`} aria-label={listening ? 'Stop listening' : 'Speak'} onClick={dictate}>{listening ? <BiStop /> : <BiMicrophone />}</button>
         <button type="button" className="kd-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => send()}><BiSend /></button>
       </footer>
+
+      {live && (
+        <div className="kd-live" data-state={liveState} role="dialog" aria-label="Live conversation with Kandy">
+          <button type="button" className="kd-live-orb" onClick={interrupt} aria-label={liveState === 'speaking' ? 'Tap to interrupt Kandy' : 'Kandy'}><KandyOrb size={190} /></button>
+          <div className="kd-live-state">{{ listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking (tap to interrupt)', paused: 'Paused' }[liveState]}</div>
+          <p className="kd-live-caption">{caption}</p>
+          {err && <div className="kd-err" role="alert">{err}</div>}
+          <div className="kd-live-actions">
+            <button type="button" className="kd-live-btn" onClick={toggleLang} aria-label="Switch language">{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
+            <button type="button" className={`kd-live-btn${liveState === 'paused' ? ' on' : ''}`} onClick={togglePause} aria-label={liveState === 'paused' ? 'Resume' : 'Mute microphone'}>{liveState === 'paused' ? <BiMicrophoneOff /> : <BiMicrophone />}</button>
+            <button type="button" className="kd-live-btn end" onClick={endLive} aria-label="End live conversation"><BiX /></button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KandyImage({ src, alt }) {
+  const [state, setState] = useState('loading');   // loading | ok | failed
+  if (state === 'failed') return <div className="kd-imgfail"><BiImageAlt /> The picture could not load. Try again in a moment.</div>;
+  return (
+    <div className={`kd-img${state === 'loading' ? ' loading' : ''}`}>
+      <img src={src} alt={alt} onLoad={() => setState('ok')} onError={() => setState('failed')} />
     </div>
   );
 }
 
 const KD_CSS = `
+.kd-root, .kd-root * { box-sizing: border-box; }
 .kd-root { position: fixed; top: var(--app-top, 0px); left: 0; width: 100%; height: var(--app-height, 100dvh); display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--font-body); }
-.kd-root > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
+.kd-root > *:not(.kd-live) { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
 .kd-head { display: flex; align-items: center; gap: 10px; padding: calc(10px + var(--safe-top, 0px)) 12px 10px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .kd-title { flex: 1; min-width: 0; line-height: 1.15; }
 .kd-title b { display: block; font-family: var(--font-display); font-size: 18px; letter-spacing: -.01em; }
 .kd-title small { color: var(--sub); font-size: 12.5px; }
-.kd-orb { display: inline-block; flex-shrink: 0; border-radius: 50%; position: relative; overflow: hidden; background: conic-gradient(from 200deg, #4f8cff, #a35cff, #ff6a9a, #ffb15c, #4f8cff); }
-.kd-orb::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 35% 28%, rgba(255,255,255,.75), rgba(255,255,255,0) 55%); filter: blur(3px); }
 .kd-list { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 14px 6px; display: flex; flex-direction: column; gap: 10px; }
 .kd-msg { display: flex; align-items: flex-end; gap: 8px; }
 .kd-msg.me { justify-content: flex-end; }
@@ -168,5 +269,27 @@ const KD_CSS = `
 .kd-send { flex-shrink: 0; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--seal); color: #fff; font-size: 20px; display: grid; place-items: center; cursor: pointer; }
 .kd-send:disabled { opacity: .4; cursor: default; }
 .kd-bar .sc-iconbtn, .kd-bar .kd-lang { margin-bottom: 2px; }
-@media (prefers-reduced-motion: reduce) { .kd-dots i { animation: none; opacity: .7; } }
+
+.kd-livebtn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 20px; padding: 7px 12px 7px 9px; font-weight: 600; font-size: 13.5px; cursor: pointer; }
+.kd-img { width: min(100%, 300px); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--raised); margin-bottom: 8px; }
+.kd-img.loading { animation: kd-pulse 1.2s infinite ease-in-out; }
+.kd-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kd-imgfail { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13.5px; margin-bottom: 6px; }
+@keyframes kd-pulse { 50% { opacity: .55; } }
+.kd-live { background: var(--bg); position: absolute; inset: 0; z-index: 20; max-width: none !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: radial-gradient(120% 90% at 50% 25%, color-mix(in srgb, var(--accent) 22%, var(--bg)) 0%, var(--bg) 70%); text-align: center; }
+.kd-live-orb { border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 50%; transition: transform .5s var(--ease); }
+.kd-live[data-state='listening'] .kd-live-orb { animation: kd-breathe 2.4s infinite ease-in-out; }
+.kd-live[data-state='thinking'] .kd-live-orb { animation: kd-spin 1.6s infinite linear; }
+.kd-live[data-state='speaking'] .kd-live-orb { animation: kd-talk .9s infinite ease-in-out; }
+.kd-live[data-state='paused'] .kd-live-orb { opacity: .45; }
+@keyframes kd-breathe { 50% { transform: scale(1.07); } }
+@keyframes kd-spin { to { transform: rotate(360deg); } }
+@keyframes kd-talk { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(.97); } }
+.kd-live-state { font-family: var(--font-display); font-weight: 600; font-size: 18px; }
+.kd-live-caption { margin: 0; min-height: 3.2em; max-width: 520px; max-height: 32vh; overflow-y: auto; color: var(--sub); font-size: 16px; line-height: 1.5; }
+.kd-live-actions { display: flex; gap: 18px; margin-top: 6px; }
+.kd-live-btn { width: 58px; height: 58px; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 24px; font-weight: 700; display: grid; place-items: center; cursor: pointer; }
+.kd-live-btn.on { background: var(--accent); color: #fff; }
+.kd-live-btn.end { background: #e5384f; border-color: transparent; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .kd-dots i, .kd-live-orb, .kd-img.loading { animation: none !important; } }
 `;
