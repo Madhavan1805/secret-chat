@@ -11,7 +11,30 @@ const SUGGESTIONS = ['Hi Kandy, ena panra?', 'Oru joke sollu', 'Tamil la pesu', 
 const IMAGINE = /^\s*(?:\/imagine|imagine|draw|\/draw)\s+(.{3,300})$/i;
 // free image generator that needs no key; the picture is fetched straight from it by the phone
 const imageUrl = (prompt) => `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&seed=${Math.floor(Math.random() * 1e6)}`;
-const sayAsync = (reply) => new Promise((resolve) => {
+// Kandy's voice: the server turns the text into an mp3 (works in the APK and has Tamil); the phone's own voice is the fallback
+let curAudio = null;
+const stopAudio = () => { if (curAudio) { try { curAudio.pause(); } catch (e) { /* ignore */ } curAudio = null; } };
+const sayServer = async (reply) => {
+  const r = await api.post('kandy/speak/', { text: reply }, { responseType: 'blob', timeout: 25000 });
+  const url = URL.createObjectURL(r.data);
+  stopAudio();
+  const a = new Audio(url);
+  curAudio = a;
+  await new Promise((resolve, reject) => {
+    const done = () => { URL.revokeObjectURL(url); if (curAudio === a) curAudio = null; resolve(true); };
+    a.onended = done;
+    a.onpause = done;
+    a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('audio')); };
+    a.play().catch(reject);
+  });
+  return true;
+};
+const sayAsync = async (reply) => {
+  if (!reply) return false;
+  try { return await sayServer(reply); } catch (e) { /* fall back to the phone's own voice */ }
+  return saySynth(reply);
+};
+const saySynth = (reply) => new Promise((resolve) => {
   const synth = window.speechSynthesis;
   if (!synth || !reply) return resolve(false);
   synth.cancel();
@@ -37,7 +60,7 @@ export default function Kandy() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [speakOn, setSpeakOn] = useState(() => { try { return localStorage.getItem('kandy_speak') === '1'; } catch (e) { return false; } });
+  const [speakOn, setSpeakOn] = useState(() => { try { return localStorage.getItem('kandy_speak') !== '0'; } catch (e) { return true; } });   // voice replies are on until the user turns them off
   const [listening, setListening] = useState(false);
   const [micLang, setMicLang] = useState(() => { try { return localStorage.getItem('kandy_mic') || 'en-IN'; } catch (e) { return 'en-IN'; } });
   const [live, setLive] = useState(false);
@@ -63,7 +86,7 @@ export default function Kandy() {
   const grow = () => { const el = taRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`; };
   useEffect(grow, [text]);
 
-  const stopVoice = () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+  const stopVoice = () => { stopAudio(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
 
   // One turn: add the user's line, get Kandy's answer (or a picture), add it. Returns the spoken-friendly reply text.
   const ask = async (q, { voice = false } = {}) => {
