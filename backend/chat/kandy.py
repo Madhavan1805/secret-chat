@@ -51,6 +51,26 @@ STYLES = {'friendly': 'warm and friendly', 'formal': 'polite and formal', 'funny
 TRANSLATE_TO = {'ta': 'Tamil (தமிழ் script)', 'en': 'English', 'hi': 'Hindi', 'te': 'Telugu',
                 'ml': 'Malayalam', 'kn': 'Kannada'}
 MAX_TRANSCRIPT = 6000
+MAX_IMAGE = 2_000_000      # characters of base64 (the app shrinks pictures to about 1000 px first)
+MAX_FILE_TEXT = 12000
+VISION_MODEL_DEFAULT = 'meta-llama/llama-4-scout-17b-16e-instruct'
+IMAGE_RE = re.compile(r'^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+
+
+def _attach(messages, data):
+    """Put an attached picture or text file on the newest user message. Returns (messages, model_or_None)."""
+    image, att = data.get('image'), data.get('attachment')
+    model = None
+    last = dict(messages[-1])
+    if isinstance(att, dict) and isinstance(att.get('text'), str) and att['text'].strip():
+        name = re.sub(r'[^\w .\-]', '', str(att.get('name') or 'file'))[:60]
+        last['content'] = f"[The user attached a file called \"{name}\". Its text:]\n{att['text'].strip()[:MAX_FILE_TEXT]}\n[End of file]\n\n{last['content']}"
+    if image is not None:
+        if not isinstance(image, str) or len(image) > MAX_IMAGE or not IMAGE_RE.match(image):
+            raise ValidationError({"error": "That picture could not be read. Try another one."})
+        last['content'] = [{"type": "text", "text": last['content']}, {"type": "image_url", "image_url": {"url": image}}]
+        model = os.environ.get('KANDY_VISION_MODEL', VISION_MODEL_DEFAULT)
+    return messages[:-1] + [last], model
 
 
 def _clean(messages):
@@ -71,12 +91,12 @@ def _clean(messages):
     return out
 
 
-def _groq(system, messages):
+def _groq(system, messages, model=None):
     """One Groq call. Returns (text, None) or (None, Response-with-error)."""
     key = os.environ.get('GROQ_API_KEY', '').strip()
     if not key:
         return None, Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
-    model = os.environ.get('KANDY_MODEL', 'openai/gpt-oss-120b')
+    model = model or os.environ.get('KANDY_MODEL', 'openai/gpt-oss-120b')
     payload = {
         "model": model,
         "messages": [{"role": "system", "content": system}] + messages,
@@ -148,6 +168,7 @@ def _task_input(task, data):
 def kandy_view(request):
     """Two modes: chat (``messages``) or a one-shot ``task`` (summary / replies / rewrite / translate)."""
     task = request.data.get('task')
+    vmodel = None
     if task is not None and task not in TASKS:
         raise ValidationError({"error": "Unknown task."})
     if task:
@@ -155,12 +176,13 @@ def kandy_view(request):
         system = TASKS[task]
     else:
         messages = _clean(request.data.get('messages'))
+        messages, vmodel = _attach(messages, request.data)
         system = SYSTEM + (VOICE_RULE if request.data.get('voice') is True else '')
     if not os.environ.get('GROQ_API_KEY', '').strip():
         return Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
     if _rate_limited(request.user):
         return Response({"error": "Slow down machan, try again in a minute."}, status=429)
-    text, err = _groq(system, messages)
+    text, err = _groq(system, messages, vmodel if not task else None)
     if err:
         return err
     if task == 'replies':

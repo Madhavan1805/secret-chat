@@ -1,7 +1,7 @@
 // Kandy: the built-in AI friend. Talks to /api/kandy/ (the Groq key lives on the server, never in the app).
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BiArrowBack, BiSend, BiMicrophone, BiMicrophoneOff, BiStop, BiVolumeFull, BiVolumeMute, BiTrash, BiX, BiImageAlt } from 'react-icons/bi';
+import { BiArrowBack, BiSend, BiMicrophone, BiMicrophoneOff, BiStop, BiVolumeFull, BiVolumeMute, BiTrash, BiX, BiImageAlt, BiPaperclip, BiDotsVerticalRounded, BiPlus, BiHistory, BiFile } from 'react-icons/bi';
 import api from './api';
 import { errMsg } from './config';
 import { KandyOrb } from './KandyOrb';
@@ -48,15 +48,66 @@ const saySynth = (reply) => new Promise((resolve) => {
   synth.speak(u);
 });
 const isTamil = (s) => /[஀-௿]/.test(s || '');
-const keyFor = () => { try { return `kandy_chat_v1:${localStorage.getItem('username') || 'me'}`; } catch (e) { return 'kandy_chat_v1:me'; } };
-const load = () => { try { const v = JSON.parse(localStorage.getItem(keyFor()) || '[]'); return Array.isArray(v) ? v.slice(-60) : []; } catch (e) { return []; } };
-const save = (m) => { try { localStorage.setItem(keyFor(), JSON.stringify(m.slice(-60))); } catch (e) { /* storage full or blocked */ } };
+// Chat history, like ChatGPT / Gemini: many conversations, each with a title taken from the first question.
+const uname = () => { try { return localStorage.getItem('username') || 'me'; } catch (e) { return 'me'; } };
+const oldKey = () => `kandy_chat_v1:${uname()}`;
+const convKey = () => `kandy_convs_v2:${uname()}`;
+const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const titleOf = (msgs) => {
+  const u = (msgs || []).find((m) => m.role === 'user');
+  const t = ((u && u.content) || 'New chat').replace(/\s+/g, ' ').trim();
+  return t.length > 42 ? `${t.slice(0, 40)}…` : t;
+};
+const loadConvs = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(convKey()) || 'null');
+    if (v && Array.isArray(v.list)) return v;
+  } catch (e) { /* fall through */ }
+  let first = [];
+  try { const o = JSON.parse(localStorage.getItem(oldKey()) || '[]'); if (Array.isArray(o)) first = o.slice(-60); } catch (e) { /* none */ }
+  const id = newId();
+  return { active: id, list: first.length ? [{ id, title: titleOf(first), t: Date.now(), msgs: first }] : [] };
+};
+const saveConvs = (state) => {
+  const trim = { ...state, list: state.list.slice(0, 40).map((c) => ({ ...c, msgs: c.msgs.slice(-60) })) };
+  try { localStorage.setItem(convKey(), JSON.stringify(trim)); } catch (e) { /* storage full or blocked */ }
+};
+const ago = (t) => {
+  const d = Math.floor((Date.now() - t) / 86400000);
+  return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 7 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+// pictures are shrunk before they are sent (about 1000 px, JPEG): fast, and small enough for the server
+const shrinkImage = (file) => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => {
+    const draw = (max, q) => {
+      const k = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', q);
+    };
+    const data = draw(1024, 0.8);
+    const thumb = draw(120, 0.6);
+    URL.revokeObjectURL(url);
+    resolve({ data, thumb });
+  };
+  im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+  im.src = url;
+});
+const TEXT_EXT = /\.(txt|md|csv|json|log|xml|html|css|js|jsx|ts|py|java|c|cpp|sql|yaml|yml|ini)$/i;
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 
 export default function Kandy() {
   const navigate = useNavigate();
   const T = resolveTheme(getAppTheme());
-  const [msgs, setMsgs] = useState(load);
+  const [convs, setConvs] = useState(loadConvs);
+  const [msgs, setMsgs] = useState(() => { const c = loadConvs(); const a = c.list.find((x) => x.id === c.active); return a ? a.msgs : []; });
+  const [menu, setMenu] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [attach, setAttach] = useState(null);                 // { kind: 'image'|'file', name, data?, thumb?, text? } waiting to be sent
+  const fileRef = useRef(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -76,7 +127,18 @@ export default function Kandy() {
   msgsRef.current = msgs; langRef.current = micLang;
 
   useEffect(() => { paintPage(T); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { save(msgs); }, [msgs]);
+  // keep the open conversation inside the history list (and save it)
+  useEffect(() => {
+    setConvs((c) => {
+      const has = c.list.some((x) => x.id === c.active);
+      let list = c.list;
+      if (has) list = c.list.map((x) => (x.id === c.active ? { ...x, msgs, t: msgs.length ? Date.now() : x.t, title: msgs.length ? titleOf(msgs) : x.title } : x));
+      else if (msgs.length) list = [{ id: c.active, title: titleOf(msgs), t: Date.now(), msgs }, ...c.list];
+      const next = { ...c, list: [...list].sort((a, b) => b.t - a.t) };
+      saveConvs(next);
+      return next;
+    });
+  }, [msgs]);
   useEffect(() => { endRef.current && endRef.current.scrollIntoView({ block: 'end' }); }, [msgs, busy]);
   useEffect(() => () => {
     liveRef.current = false;
@@ -89,10 +151,10 @@ export default function Kandy() {
   const stopVoice = () => { stopAudio(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
 
   // One turn: add the user's line, get Kandy's answer (or a picture), add it. Returns the spoken-friendly reply text.
-  const ask = async (q, { voice = false } = {}) => {
+  const ask = async (q, { voice = false, att = null } = {}) => {
     const prev = msgsRef.current;
-    const img = IMAGINE.exec(q);
-    const userMsg = { role: 'user', content: q };
+    const img = att ? null : IMAGINE.exec(q);
+    const userMsg = { role: 'user', content: q, ...(att ? { attach: { kind: att.kind, name: att.name, thumb: att.thumb } } : {}) };
     if (img) {
       const reply = { role: 'assistant', content: `Here's "${img[1].trim()}"`, image: imageUrl(img[1].trim()) };
       setMsgs([...prev, userMsg, reply]);
@@ -102,7 +164,10 @@ export default function Kandy() {
     setMsgs(next); setBusy(true); setErr('');
     try {
       const history = next.filter((m) => !m.image).slice(-12).map((m) => ({ role: m.role, content: m.content }));
-      const res = await api.post('kandy/', { messages: history, voice });
+      const body = { messages: history, voice };
+      if (att && att.kind === 'image') body.image = att.data;
+      if (att && att.kind === 'file') body.attachment = { name: att.name, text: att.text };
+      const res = await api.post('kandy/', body);
       const reply = (res.data && res.data.reply) || '';
       setMsgs((m) => [...m, { role: 'assistant', content: reply }]);
       return reply;
@@ -113,10 +178,11 @@ export default function Kandy() {
   };
 
   const send = async (raw) => {
-    const q = (raw ?? text).trim();
+    const q = (raw ?? text).trim() || (attach ? (attach.kind === 'image' ? 'What is in this picture? Explain it.' : 'Explain what this file says.') : '');
     if (!q || busy) return;
-    setText(''); stopVoice();
-    const reply = await ask(q);
+    const att = attach;
+    setText(''); setAttach(null); stopVoice();
+    const reply = await ask(q, { att });
     if (reply && speakOn) sayAsync(reply);
   };
 
@@ -184,7 +250,49 @@ export default function Kandy() {
 
   const toggleSpeak = () => { const v = !speakOn; setSpeakOn(v); try { localStorage.setItem('kandy_speak', v ? '1' : '0'); } catch (e) { /* ignore */ } if (!v) stopVoice(); };
   const toggleLang = () => { const v = micLang === 'en-IN' ? 'ta-IN' : 'en-IN'; setMicLang(v); try { localStorage.setItem('kandy_mic', v); } catch (e) { /* ignore */ } };
-  const clear = () => { if (msgs.length && window.confirm('Clear this chat with Kandy?')) { setMsgs([]); setErr(''); } };
+  // ---- history ----
+  const newChat = () => {
+    stopVoice(); setMenu(false); setDrawer(false); setErr(''); setAttach(null); setText('');
+    if (!msgsRef.current.length) return;
+    setConvs((c) => { const n = { ...c, active: newId() }; saveConvs(n); return n; });
+    setMsgs([]);
+  };
+  const openConv = (id) => {
+    const c = convs.list.find((x) => x.id === id);
+    if (!c) return;
+    stopVoice(); setDrawer(false); setErr(''); setAttach(null);
+    setConvs((cur) => { const n = { ...cur, active: id }; saveConvs(n); return n; });
+    setMsgs(c.msgs);
+  };
+  const deleteConv = (id) => {
+    if (!window.confirm('Delete this chat?')) return;
+    const isActive = convs.active === id;
+    setConvs((cur) => { const n = { ...cur, list: cur.list.filter((x) => x.id !== id), active: isActive ? newId() : cur.active }; saveConvs(n); return n; });
+    if (isActive) setMsgs([]);
+  };
+  const clearAll = () => {
+    if (!window.confirm('Delete all your chats with Kandy?')) return;
+    setMenu(false); setDrawer(false);
+    setConvs(() => { const n = { active: newId(), list: [] }; saveConvs(n); return n; });
+    setMsgs([]);
+  };
+
+  // ---- attach a picture or a text file ----
+  const pickFile = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setErr('');
+    try {
+      if (f.type.startsWith('image/')) { const { data, thumb } = await shrinkImage(f); setAttach({ kind: 'image', name: f.name, data, thumb }); }
+      else if (f.type.startsWith('text/') || TEXT_EXT.test(f.name) || f.type === 'application/json') {
+        if (f.size > 2000000) { setErr('That file is too big. Send a smaller one.'); return; }
+        const t = (await f.text()).replace(/\u0000/g, '');
+        if (!t.trim()) { setErr('That file is empty.'); return; }
+        setAttach({ kind: 'file', name: f.name, text: t.slice(0, 12000) });
+      } else setErr('I can read pictures and text files (txt, csv, json, code). PDF and Word are not supported yet.');
+    } catch (x) { setErr('Could not open that file.'); }
+  };
 
   return (
     <div className={`kd-root ${T.light ? 't-light' : ''}`} style={themeVars(T)}>
@@ -196,8 +304,39 @@ export default function Kandy() {
         <div className="kd-title"><b>Kandy</b><small>{busy ? 'typing…' : 'AI friend'}</small></div>
         <button type="button" className="kd-livebtn" onClick={startLive} aria-label="Start live voice conversation"><KandyOrb size={20} /> Live</button>
         <button type="button" className={`sc-iconbtn${speakOn ? ' on' : ''}`} aria-label={speakOn ? 'Turn voice replies off' : 'Turn voice replies on'} aria-pressed={speakOn} onClick={toggleSpeak}>{speakOn ? <BiVolumeFull /> : <BiVolumeMute />}</button>
-        <button type="button" className="sc-iconbtn" aria-label="Clear chat" onClick={clear}><BiTrash /></button>
+        <div style={{ position: 'relative' }}>
+          <button type="button" className="sc-iconbtn" aria-label="Menu" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><BiDotsVerticalRounded /></button>
+          {menu && (
+            <>
+              <div className="kd-scrim" onClick={() => setMenu(false)} />
+              <div className="kd-menu" role="menu">
+                <button type="button" role="menuitem" onClick={newChat}><BiPlus /> New chat</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(false); setDrawer(true); }}><BiHistory /> Chat history</button>
+                <button type="button" role="menuitem" className="danger" onClick={clearAll}><BiTrash /> Delete all chats</button>
+              </div>
+            </>
+          )}
+        </div>
       </header>
+
+      {drawer && (
+        <>
+          <div className="kd-scrim dim" onClick={() => setDrawer(false)} />
+          <aside className="kd-drawer" aria-label="Chat history">
+            <div className="kd-dr-top"><b>Chats</b><button type="button" className="sc-iconbtn" aria-label="Close history" onClick={() => setDrawer(false)}><BiX /></button></div>
+            <button type="button" className="kd-newchat" onClick={newChat}><BiPlus /> New chat</button>
+            <div className="kd-dr-list hide-scroll">
+              {convs.list.length === 0 && <p className="kd-dr-empty">Your chats with Kandy will show here.</p>}
+              {convs.list.map((c) => (
+                <div key={c.id} className={`kd-dr-item${c.id === convs.active ? ' on' : ''}`}>
+                  <button type="button" className="kd-dr-open" onClick={() => openConv(c.id)}><span className="t">{c.title}</span><span className="s">{ago(c.t)} · {c.msgs.length} messages</span></button>
+                  <button type="button" className="kd-dr-del" aria-label={`Delete ${c.title}`} onClick={() => deleteConv(c.id)}><BiTrash /></button>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </>
+      )}
 
       <main className="kd-list hide-scroll" aria-live="polite">
         {msgs.length === 0 && (
@@ -213,6 +352,7 @@ export default function Kandy() {
             {m.role !== 'user' && <KandyOrb size={26} />}
             <div className="kd-bubble">
               {m.image && <KandyImage src={m.image} alt={m.content} />}
+              {m.attach && (m.attach.thumb ? <img className="kd-att-img" src={m.attach.thumb} alt={m.attach.name || 'Picture'} /> : <div className="kd-att-file"><BiFile /> {m.attach.name}</div>)}
               {m.content}
             </div>
           </div>
@@ -222,13 +362,22 @@ export default function Kandy() {
         <div ref={endRef} />
       </main>
 
+      {!live && attach && (
+        <div className="kd-attach">
+          {attach.kind === 'image' ? <img src={attach.thumb} alt="" /> : <span className="f"><BiFile /></span>}
+          <span className="n">{attach.name}</span>
+          <button type="button" className="sc-iconbtn" aria-label="Remove attachment" onClick={() => setAttach(null)}><BiX /></button>
+        </div>
+      )}
       {!live && <footer className="kd-bar">
+        <input ref={fileRef} type="file" accept="image/*,.txt,.md,.csv,.json,.log,.xml,.html,.css,.js,.jsx,.ts,.py,.java,.c,.cpp,.sql,.yaml,.yml" hidden onChange={pickFile} />
+        <button type="button" className="sc-iconbtn" aria-label="Attach a picture or file" onClick={() => fileRef.current && fileRef.current.click()}><BiPaperclip /></button>
         <button type="button" className="kd-lang" onClick={toggleLang} aria-label={`Voice language: ${micLang === 'ta-IN' ? 'Tamil' : 'English'}. Tap to switch`}>{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
-        <textarea ref={taRef} rows={1} value={text} placeholder="Ask Kandy, or /imagine a picture" aria-label="Message Kandy"
+        <textarea ref={taRef} rows={1} value={text} placeholder={attach ? 'Ask about this…' : 'Ask Kandy, or /imagine a picture'} aria-label="Message Kandy"
           onChange={(e) => setText(e.target.value.slice(0, 1000))}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <button type="button" className={`sc-iconbtn${listening ? ' on' : ''}`} aria-label={listening ? 'Stop listening' : 'Speak'} onClick={dictate}>{listening ? <BiStop /> : <BiMicrophone />}</button>
-        <button type="button" className="kd-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => send()}><BiSend /></button>
+        <button type="button" className="kd-send" aria-label="Send" disabled={(!text.trim() && !attach) || busy} onClick={() => send()}><BiSend /></button>
       </footer>}
 
       {live && (
@@ -303,6 +452,31 @@ const KD_CSS = `
 .kd-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .kd-imgfail { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13.5px; margin-bottom: 6px; }
 @keyframes kd-pulse { 50% { opacity: .55; } }
+.kd-scrim { position: fixed; inset: 0; z-index: 30; }
+.kd-scrim.dim { background: rgba(0,0,0,.5); animation: kd-fade .2s both; }
+@keyframes kd-fade { from { opacity: 0; } }
+.kd-menu { position: absolute; right: 0; top: 46px; z-index: 31; min-width: 200px; padding: 6px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 14px 34px rgba(0,0,0,.45); animation: kd-fade .15s both; }
+.kd-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.kd-menu button:active, .kd-menu button:hover { background: rgba(127,127,127,.16); }
+.kd-menu button.danger { color: #ff6b7d; }
+.kd-drawer { position: fixed; top: var(--app-top, 0px); left: 0; bottom: 0; z-index: 31; width: min(82vw, 320px); display: flex; flex-direction: column; padding: calc(12px + var(--safe-top, 0px)) 12px 12px; background: var(--panel, var(--bg)); border-right: 1px solid var(--line); animation: kd-slide .25s var(--ease) both; }
+@keyframes kd-slide { from { transform: translateX(-100%); } }
+.kd-dr-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 18px; }
+.kd-newchat { display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border: 0; border-radius: 23px; background: linear-gradient(135deg, #7a5cff, #ff6a9a); color: #fff; font: inherit; font-weight: 700; cursor: pointer; margin-bottom: 12px; }
+.kd-dr-list { flex: 1; min-height: 0; overflow-y: auto; }
+.kd-dr-empty { color: var(--sub); text-align: center; margin-top: 30px; font-size: 14px; }
+.kd-dr-item { display: flex; align-items: center; border-radius: 14px; }
+.kd-dr-item.on { background: var(--raised); }
+.kd-dr-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 10px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.kd-dr-open .t { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kd-dr-open .s { font-size: 12px; color: var(--sub); }
+.kd-dr-del { flex: none; width: 36px; height: 36px; border: 0; background: transparent; color: var(--sub); font-size: 18px; border-radius: 50%; cursor: pointer; }
+.kd-attach { display: flex; align-items: center; gap: 10px; margin: 0 12px 2px; padding: 8px 8px 8px 10px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); flex-shrink: 0; }
+.kd-attach img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.kd-attach .f { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: 24px; background: rgba(127,127,127,.18); }
+.kd-attach .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.kd-att-img { display: block; max-width: 160px; max-height: 160px; border-radius: 12px; margin-bottom: 6px; }
+.kd-att-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,.16); margin-bottom: 6px; font-size: 13.5px; }
 .kd-live { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); border-radius: 26px 26px 0 0; background: linear-gradient(135deg, color-mix(in srgb, #7a5cff 20%, var(--panel, var(--bg))), color-mix(in srgb, #ff6a9a 16%, var(--panel, var(--bg)))); box-shadow: 0 -10px 30px rgba(0,0,0,.28); animation: kd-dock .35s var(--ease) both; }
 @keyframes kd-dock { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .kd-live-orb { position: relative; flex: none; width: 64px; height: 64px; border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }

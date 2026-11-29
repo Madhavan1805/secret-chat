@@ -4,6 +4,8 @@ export const CHANGELOG = [
   {
     id: '2026-11-21', date: '21 Nov 2026', title: 'Cleaner chats, calls and Reels',
     items: [
+      '🗂️ Kandy keeps your old chats: use the ⋮ menu for New chat and Chat history, like ChatGPT',
+      '📎 Send Kandy a picture or a text file and ask about it',
       '✨ Kandy, your AI friend, has a glowing button on the Home page, above the feedback button',
       '🎙️ Kandy Live opens as a small panel at the bottom of the chat, so you can still read the text',
       '🟢 A ring shows around a friend\'s photo, one arc for each status, and tapping the photo opens their status',
