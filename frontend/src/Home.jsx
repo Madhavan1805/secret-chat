@@ -457,9 +457,13 @@ function Home() {
   const statusRing = (uid) => {
     const mine = statuses.filter((s) => s.user === uid);
     if (!mine.length) return undefined;
-    if (mine.every((s) => s.viewed_by_me)) return 'seen';
-    return mine.some((s) => s.privacy === 'close' && !s.viewed_by_me) ? 'close' : 'new';
+    const seen = mine.filter((s) => s.viewed_by_me).length;
+    return { n: Math.min(mine.length, 30), seen: Math.min(seen, 30), close: mine.some((s) => s.privacy === 'close' && !s.viewed_by_me) };
   };
+  // tap a friend's picture while they have a status: open the status straight away (the Status tab shows the viewer)
+  const [jumpStatus, setJumpStatus] = useState(null);
+  const returnTab = useRef(null);
+  const openStatusOf = (e, uid) => { if (!statusRing(uid)) return; e.stopPropagation(); returnTab.current = activeTab; setJumpStatus(uid); setActiveTab('status'); };
 
   // select mode (long-press a chat): clear chats for me / unfriend many at once
   const startSel = (key) => { setRowMenu(null); setSel([key]); };
@@ -514,7 +518,7 @@ function Home() {
     return (
       <ChatRow
         key={friend.id}
-        avatar={<Avatar src={friend.profile_picture} name={friend.username} size={52} online={friend.is_online} T={T} ring={statusRing(friend.id)} />}
+        avatar={<span onClick={(e) => openStatusOf(e, friend.id)} role={statusRing(friend.id) ? 'button' : undefined} aria-label={statusRing(friend.id) ? `View ${friend.username}'s status` : undefined} style={{ display: 'inline-flex' }}><Avatar src={friend.profile_picture} name={friend.username} size={52} online={friend.is_online} T={T} ring={statusRing(friend.id)} /></span>}
         title={<>{shownName(friend.username)}<Tick on={friend.is_verified} /></>}
         subtitle={ov?.is_locked ? 'Locked chat' : (getDraft(friend.username) ? <><span style={{ color: '#ff3b30' }}>Draft: </span>{getDraft(friend.username)}</> : typedText || (friend.is_online ? 'Online' : 'Say hi'))}
         subtitleHot={!typedText && friend.is_online}
@@ -680,7 +684,8 @@ function Home() {
 
           {/* ------------------------------------------------ STATUS */}
           {activeTab === 'status' && (
-            <StatusTab T={T} rowBg="var(--surface)" me={me} currentUsername={currentUsername} friends={friends} statuses={statuses} refreshStatuses={fetchStatuses} />
+            <StatusTab T={T} rowBg="var(--surface)" me={me} currentUsername={currentUsername} friends={friends} statuses={statuses} refreshStatuses={fetchStatuses}
+              openUserId={jumpStatus} onOpened={() => setJumpStatus(null)} onViewerClosed={() => { if (returnTab.current) { setActiveTab(returnTab.current); returnTab.current = null; } }} />
           )}
 
           {/* ------------------------------------------------ CALLS */}

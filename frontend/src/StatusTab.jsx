@@ -53,7 +53,7 @@ function Ring({ color, children }) {
   );
 }
 
-function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshStatuses }) {
+function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshStatuses, openUserId, onOpened, onViewerClosed }) {
   const meId = me?.id;
 
   // upload
@@ -214,7 +214,16 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
   };
 
   // ---------------------------------------------------------- viewer navigation
-  const closeViewer = () => { setViewer(null); setShowViewers(false); setReplyText(''); setReplyFocus(false); setProgress(0); };
+  const closeViewer = () => { if (viewer && jumped.current) { jumped.current = false; onViewerClosed && onViewerClosed(); } setViewer(null); setShowViewers(false); setReplyText(''); setReplyFocus(false); setProgress(0); };
+
+  // opened from a friend's picture in the chat list: show that status, and return to the chats when it is closed
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!openUserId) return;
+    const g = groups.find((x) => x.user === openUserId);
+    if (g) { jumped.current = true; openGroup(g, []); }
+    onOpened && onOpened();
+  }, [openUserId]);
 
   const openGroup = (g, seq) => {
     // my own status opens on the newest update; a friend's opens on the first one I have not seen

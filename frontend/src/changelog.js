@@ -4,7 +4,7 @@ export const CHANGELOG = [
   {
     id: '2026-11-21', date: '21 Nov 2026', title: 'Cleaner chats, calls and Reels',
     items: [
-      '🟢 A colour ring shows around a friend\'s photo when they have a new status',
+      '🟢 A ring shows around a friend\'s photo, one arc for each status, and tapping the photo opens their status',
       '🗑️ Press and hold chats to select many, then clear them or unfriend',
       '📞 Delete calls from your call history, one by one or clear all',
       '🔎 Search friends right from the Messages page',

@@ -95,7 +95,7 @@ function ReportsTab({ ask, onChanged, goUser }) {
   const [all, setAll] = useState(false);
   const [ctx, setCtx] = useState({});                       // report id -> { messages } or { loading }
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api.get('admin-api/reports/', { params: { status: all ? 'all' : 'open' } }).then((r) => setReports(r.data.reports)).catch(() => setReports([])), [all]);
+  const load = useCallback(() => api.get('admin-api/reports/', { params: { status: all ? 'all' : 'open' } }).then((r) => setReports(r.data.reports)).catch((e) => { setReports([]); ask({ type: 'alert', title: errMsg(e, 'Could not load reports') }); }), [all]);
   useEffect(() => { load(); }, [load]);
 
   const post = async (url, body, after) => {
@@ -236,7 +236,7 @@ function FeedbackTab({ ask, onChanged }) {
   const [all, setAll] = useState(false);
   const [reply, setReply] = useState({});
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api.get('admin-api/feedback/', { params: { status: all ? 'all' : 'open' } }).then((r) => setFbs(r.data.feedback)).catch(() => setFbs([])), [all]);
+  const load = useCallback(() => api.get('admin-api/feedback/', { params: { status: all ? 'all' : 'open' } }).then((r) => setFbs(r.data.feedback)).catch((e) => { setFbs([]); ask({ type: 'alert', title: errMsg(e, 'Could not load feedback') }); }), [all]);
   useEffect(() => { load(); }, [load]);
   const update = async (id, status) => {
     setBusy(true);
