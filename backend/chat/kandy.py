@@ -6,6 +6,7 @@ The key stays on the server; the app only ever talks to /api/kandy/.
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -31,6 +32,24 @@ SYSTEM = (
     "Never claim to be human. Do not help with anything harmful or illegal."
 )
 
+VOICE_RULE = (" This is a live spoken conversation: answer in one to three short, natural sentences, "
+              "no lists, no symbols, nothing that sounds odd when read aloud.")
+
+TASKS = {
+    'summary': ("Summarise this chat for the user in 3 to 5 short bullet-free lines: who said what that matters, "
+                "decisions, plans, anything they must reply to. Same language mix as the chat."),
+    'replies': ("Suggest exactly 3 short, natural replies the user could send next, in the same language and tone as the chat. "
+                "Reply with the 3 options only, one per line, no numbering, no quotes."),
+    'rewrite': ("Rewrite the user's draft message. Keep the meaning and language, fix mistakes, and apply the requested style. "
+                "Reply with the rewritten message only."),
+    'translate': ("Translate the user's text into the requested language. Reply with the translation only."),
+}
+STYLES = {'friendly': 'warm and friendly', 'formal': 'polite and formal', 'funny': 'light and funny',
+          'short': 'much shorter and to the point', 'fix': 'the same tone, only fix spelling and grammar'}
+TRANSLATE_TO = {'ta': 'Tamil (தமிழ் script)', 'en': 'English', 'hi': 'Hindi', 'te': 'Telugu',
+                'ml': 'Malayalam', 'kn': 'Kannada'}
+MAX_TRANSCRIPT = 6000
+
 
 def _clean(messages):
     if not isinstance(messages, list) or not messages:
@@ -50,24 +69,15 @@ def _clean(messages):
     return out
 
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def kandy_view(request):
+def _groq(system, messages):
+    """One Groq call. Returns (text, None) or (None, Response-with-error)."""
     key = os.environ.get('GROQ_API_KEY', '').strip()
     if not key:
-        return Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
-    messages = _clean(request.data.get('messages'))
-
-    rate = f"kandyrate:{request.user.id}"
-    n = cache.get(rate, 0)
-    if n >= RATE_PER_MIN:
-        return Response({"error": "Slow down machan, try again in a minute."}, status=429)
-    cache.set(rate, n + 1, 60)
-
+        return None, Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
     model = os.environ.get('KANDY_MODEL', 'openai/gpt-oss-120b')
     payload = {
         "model": model,
-        "messages": [{"role": "system", "content": SYSTEM}] + messages,
+        "messages": [{"role": "system", "content": system}] + messages,
         "max_tokens": 900,          # gpt-oss spends part of this on thinking
         "temperature": 0.6,
     }
@@ -85,10 +95,73 @@ def kandy_view(request):
         # never echo Groq's body or our key back to the client
         msg = {401: "Kandy's key was rejected.", 404: "Kandy's model is unavailable.",
                429: "Kandy is busy right now, try again in a bit."}.get(e.code, "Kandy can't reach her brain right now.")
-        return Response({"error": msg}, status=502)
+        return None, Response({"error": msg}, status=502)
     except Exception:
-        return Response({"error": "Kandy can't reach her brain right now."}, status=502)
+        return None, Response({"error": "Kandy can't reach her brain right now."}, status=502)
     text = text.strip()
     if not text:
-        return Response({"error": "Kandy had nothing to say. Try again."}, status=502)
+        return None, Response({"error": "Kandy had nothing to say. Try again."}, status=502)
+    return text, None
+
+
+def _rate_limited(user):
+    rate = f"kandyrate:{user.id}"
+    n = cache.get(rate, 0)
+    if n >= RATE_PER_MIN:
+        return True
+    cache.set(rate, n + 1, 60)
+    return False
+
+
+def _task_input(task, data):
+    """Build the user turn for a one-shot task. Everything comes from what the user can already see in the app."""
+    if task in ('summary', 'replies'):
+        lines = data.get('transcript')
+        if not isinstance(lines, list) or not lines:
+            raise ValidationError({"error": "No messages to look at yet."})
+        rows = []
+        for ln in lines[-60:]:
+            if isinstance(ln, dict) and isinstance(ln.get('text'), str) and ln['text'].strip():
+                rows.append(f"{str(ln.get('from') or '?')[:30]}: {ln['text'].strip()[:300]}")
+        if not rows:
+            raise ValidationError({"error": "No messages to look at yet."})
+        return "\n".join(rows)[-MAX_TRANSCRIPT:]
+    text = data.get('text')
+    if not isinstance(text, str) or not text.strip():
+        raise ValidationError({"error": "Type something first."})
+    text = text.strip()[:MAX_CHARS]
+    if task == 'rewrite':
+        style = STYLES.get(data.get('style'))
+        if not style:
+            raise ValidationError({"error": "Pick a style."})
+        return f"Style: {style}.\n\nDraft:\n{text}"
+    to = TRANSLATE_TO.get(data.get('to'))
+    if not to:
+        raise ValidationError({"error": "Pick a language."})
+    return f"Translate into {to}:\n\n{text}"
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def kandy_view(request):
+    """Two modes: chat (``messages``) or a one-shot ``task`` (summary / replies / rewrite / translate)."""
+    task = request.data.get('task')
+    if task is not None and task not in TASKS:
+        raise ValidationError({"error": "Unknown task."})
+    if task:
+        messages = [{"role": "user", "content": _task_input(task, request.data)}]
+        system = TASKS[task]
+    else:
+        messages = _clean(request.data.get('messages'))
+        system = SYSTEM + (VOICE_RULE if request.data.get('voice') is True else '')
+    if not os.environ.get('GROQ_API_KEY', '').strip():
+        return Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
+    if _rate_limited(request.user):
+        return Response({"error": "Slow down machan, try again in a minute."}, status=429)
+    text, err = _groq(system, messages)
+    if err:
+        return err
+    if task == 'replies':
+        opts = [re.sub(r'^\s*(\d+[.)]|[-•*])\s*', '', ln).strip(' "\'\t') for ln in text.splitlines() if ln.strip()][:3]
+        return Response({"replies": opts})
     return Response({"reply": text})

@@ -14,6 +14,7 @@ import { useRealtime, sendSocket, isSocketOpen } from './socket';
 import { getMe, getPicUrl, errMsg, humanDuration, startCall, formatListTime, shortFile } from './config';
 import { THEME_CSS, resolveTheme, getAppTheme, themeVars, paintPage } from './theme';
 import { Seal, SealButton, Logo, Tick } from './ui';
+const KandySheet = React.lazy(() => import('./KandySheet'));
 import Doodle from './Doodle';
 import { startSharing } from './liveShare';
 import { shownName, getNick, setNick, getDraft, setDraft } from './nick';
@@ -94,6 +95,7 @@ function ChatView() {
   const [forwardMsg, setForwardMsg] = useState(null);
   const [pinnedMsg, setPinnedMsg] = useState(null);
   const [showTone, setShowTone] = useState(false);
+  const [showKandy, setShowKandy] = useState(false);
   const [quickReplies, setQuickReplies] = useState([]);
   const [slashQuery, setSlashQuery] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
@@ -1065,6 +1067,7 @@ function ChatView() {
   const doExport = () => exportChatText(contactName, messages);
 
   const menuItems = !meta ? [] : [
+    ['✨ Ask Kandy (AI)', () => setShowKandy(true)],
     ...(!isGroupChat ? [['View profile', () => setProfileOpen(true)], ['Set nickname', nicknameMenu], [watching ? '🔕 Cancel online alert' : '🔔 Tell me when online', watchToggle]] : [['Group info and members', () => setShowGroup(true)]]),
     [t('Search in this chat'), () => { setSearchOpen(true); }],
     ['Media, docs and links', () => setShowGallery(true)],
@@ -1230,6 +1233,7 @@ function ChatView() {
         const live = messages.find((m) => m.id === reactionsFor.id) || reactionsFor;
         return <ReactionsSheet T={T} msg={live} names={names} me={me} onClose={() => setReactionsFor(null)} />;
       })()}
+      {showKandy && <React.Suspense fallback={null}><KandySheet T={T} messages={messages} meId={me?.id} draft={newMessage} onUseText={(v) => setNewMessage(v)} onClose={() => setShowKandy(false)} /></React.Suspense>}
       {showTone && meta && <ToneSheet T={T} chatId={meta.chat_id} friendId={friendId} isGroup={isGroupChat} tone={meta.tone} callTone={meta.call_tone} onClose={() => { setShowTone(false); fetchMeta(); }} ask={ask} />}
       {showPoll && <PollSheet T={T} onClose={() => setShowPoll(false)} onCreate={createPoll} />}
       {showCapsule && <CapsuleSheet T={T} onClose={() => setShowCapsule(false)} onSet={(iso) => { setSendMode({ unlock_at: iso }); setShowCapsule(false); setTimeout(() => inputRef.current && inputRef.current.focus(), 80); }} />}

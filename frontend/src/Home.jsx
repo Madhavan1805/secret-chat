@@ -20,7 +20,7 @@ import { requestNotifyPermission, notifyPermission, setActiveChat } from './noti
 import { pushLogin, pushLogout } from './push';
 import { useBackClose } from './backClose';
 import { NotesStrip, NoteSheet } from './Notes';
-import { KandyOrb } from './Kandy';
+import { KandyOrb } from './KandyOrb';
 import { forgetAccount, listAccounts, switchAccount, wipeSession } from './accounts';
 import { BsCheck, BsCheckAll } from 'react-icons/bs';
 
