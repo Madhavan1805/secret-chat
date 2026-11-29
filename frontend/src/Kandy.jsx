@@ -222,21 +222,25 @@ export default function Kandy() {
         <div ref={endRef} />
       </main>
 
-      <footer className="kd-bar">
+      {!live && <footer className="kd-bar">
         <button type="button" className="kd-lang" onClick={toggleLang} aria-label={`Voice language: ${micLang === 'ta-IN' ? 'Tamil' : 'English'}. Tap to switch`}>{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
         <textarea ref={taRef} rows={1} value={text} placeholder="Ask Kandy, or /imagine a picture" aria-label="Message Kandy"
           onChange={(e) => setText(e.target.value.slice(0, 1000))}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <button type="button" className={`sc-iconbtn${listening ? ' on' : ''}`} aria-label={listening ? 'Stop listening' : 'Speak'} onClick={dictate}>{listening ? <BiStop /> : <BiMicrophone />}</button>
         <button type="button" className="kd-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => send()}><BiSend /></button>
-      </footer>
+      </footer>}
 
       {live && (
-        <div className="kd-live" data-state={liveState} role="dialog" aria-label="Live conversation with Kandy">
-          <button type="button" className="kd-live-orb" onClick={interrupt} aria-label={liveState === 'speaking' ? 'Tap to interrupt Kandy' : 'Kandy'}><KandyOrb size={190} /></button>
-          <div className="kd-live-state">{{ listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking (tap to interrupt)', paused: 'Paused' }[liveState]}</div>
-          <p className="kd-live-caption">{caption}</p>
-          {err && <div className="kd-err" role="alert">{err}</div>}
+        <div className="kd-live" data-state={liveState} role="region" aria-label="Live conversation with Kandy">
+          <button type="button" className="kd-live-orb" onClick={interrupt} aria-label={liveState === 'speaking' ? 'Tap to interrupt Kandy' : 'Kandy'}>
+            <i className="kd-ring" /><i className="kd-ring r2" /><KandyOrb size={64} />
+          </button>
+          <div className="kd-live-mid">
+            <div className="kd-live-state">{{ listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking · tap orb to interrupt', paused: 'Mic paused' }[liveState]}</div>
+            <p className="kd-live-caption">{caption}</p>
+            {err && <div className="kd-err" role="alert">{err}</div>}
+          </div>
           <div className="kd-live-actions">
             <button type="button" className="kd-live-btn" onClick={toggleLang} aria-label="Switch language">{micLang === 'ta-IN' ? 'த' : 'EN'}</button>
             <button type="button" className={`kd-live-btn${liveState === 'paused' ? ' on' : ''}`} onClick={togglePause} aria-label={liveState === 'paused' ? 'Resume' : 'Mute microphone'}>{liveState === 'paused' ? <BiMicrophoneOff /> : <BiMicrophone />}</button>
@@ -299,20 +303,25 @@ const KD_CSS = `
 .kd-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .kd-imgfail { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13.5px; margin-bottom: 6px; }
 @keyframes kd-pulse { 50% { opacity: .55; } }
-.kd-live { background: var(--bg); position: absolute; inset: 0; z-index: 20; max-width: none !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: radial-gradient(120% 90% at 50% 25%, color-mix(in srgb, var(--accent) 22%, var(--bg)) 0%, var(--bg) 70%); text-align: center; }
-.kd-live-orb { border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 50%; transition: transform .5s var(--ease); }
-.kd-live[data-state='listening'] .kd-live-orb { animation: kd-breathe 2.4s infinite ease-in-out; }
-.kd-live[data-state='thinking'] .kd-live-orb { animation: kd-spin 1.6s infinite linear; }
-.kd-live[data-state='speaking'] .kd-live-orb { animation: kd-talk .9s infinite ease-in-out; }
+.kd-live { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); border-radius: 26px 26px 0 0; background: linear-gradient(135deg, color-mix(in srgb, #7a5cff 20%, var(--panel, var(--bg))), color-mix(in srgb, #ff6a9a 16%, var(--panel, var(--bg)))); box-shadow: 0 -10px 30px rgba(0,0,0,.28); animation: kd-dock .35s var(--ease) both; }
+@keyframes kd-dock { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.kd-live-orb { position: relative; flex: none; width: 64px; height: 64px; border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }
+.kd-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); opacity: 0; pointer-events: none; }
+.kd-live[data-state='listening'] .kd-ring { animation: kd-ripple 2s infinite ease-out; }
+.kd-live[data-state='listening'] .kd-ring.r2 { animation-delay: 1s; }
+.kd-live[data-state='speaking'] .kd-ring { animation: kd-ripple .9s infinite ease-out; }
+.kd-live[data-state='speaking'] .kd-ring.r2 { animation-delay: .45s; }
+@keyframes kd-ripple { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(1.75); opacity: 0; } }
+.kd-live[data-state='listening'] .kd-live-orb > span { animation: kd-breathe 2.4s infinite ease-in-out; }
+.kd-live[data-state='thinking'] .kd-live-orb > span { animation: kd-spin 1.6s infinite linear; }
+.kd-live[data-state='speaking'] .kd-live-orb > span { animation: kd-talk .9s infinite ease-in-out; }
 .kd-live[data-state='paused'] .kd-live-orb { opacity: .45; }
-@keyframes kd-breathe { 50% { transform: scale(1.07); } }
-@keyframes kd-spin { to { transform: rotate(360deg); } }
-@keyframes kd-talk { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(.97); } }
-.kd-live-state { font-family: var(--font-display); font-weight: 600; font-size: 18px; }
-.kd-live-caption { margin: 0; min-height: 3.2em; max-width: 520px; max-height: 32vh; overflow-y: auto; color: var(--sub); font-size: 16px; line-height: 1.5; }
-.kd-live-actions { display: flex; gap: 18px; margin-top: 6px; }
-.kd-live-btn { width: 58px; height: 58px; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 24px; font-weight: 700; display: grid; place-items: center; cursor: pointer; }
+.kd-live-mid { flex: 1; min-width: 0; }
+.kd-live-state { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+.kd-live-caption { margin: 2px 0 0; max-height: 3.1em; overflow: hidden; color: var(--sub); font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kd-live-actions { flex: none; display: flex; gap: 8px; }
+.kd-live-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 19px; font-weight: 700; display: grid; place-items: center; cursor: pointer; }
 .kd-live-btn.on { background: var(--accent); color: #fff; }
 .kd-live-btn.end { background: #e5384f; border-color: transparent; color: #fff; }
-@media (prefers-reduced-motion: reduce) { .kd-dots i, .kd-live-orb, .kd-img.loading { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .kd-dots i, .kd-live-orb > span, .kd-ring, .kd-img.loading { animation: none !important; } }
 `;

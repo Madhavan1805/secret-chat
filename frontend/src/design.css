@@ -1009,3 +1009,16 @@ span.cam-side { background: transparent; }
 /* reels: heart pop on double-tap */
 .rl-pop { position: absolute; inset: 0; display: grid; place-items: center; z-index: 6; pointer-events: none; font-size: 120px; color: #ff3b5c; animation: rl-pop .8s ease-out forwards; filter: drop-shadow(0 4px 18px rgba(0,0,0,.45)); }
 @keyframes rl-pop { 0% { transform: scale(.3); opacity: 0; } 25% { transform: scale(1.15); opacity: 1; } 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
+
+/* Kandy floating button: sits above the feedback button, colourful and alive */
+.sc-kandy-fab { position: absolute; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 134px); z-index: 20; width: 48px; height: 48px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; background: transparent; animation: kf-float 3.2s ease-in-out infinite; filter: drop-shadow(0 6px 14px rgba(122,92,255,.5)); }
+.sc-kandy-fab .kf-orb { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, #4f8cff, #a35cff, #ff6a9a, #ffb15c, #3ddc97, #4f8cff); animation: kf-spin 4s linear infinite; }
+.sc-kandy-fab .kf-orb::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #8b6bff, #3a2a8f 80%); }
+.sc-kandy-fab svg { position: relative; width: 24px; height: 24px; fill: #fff; animation: kf-twinkle 1.8s ease-in-out infinite; }
+.sc-kandy-fab::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(163,92,255,.7); animation: kf-pulse 2.2s ease-out infinite; }
+.sc-kandy-fab:active { transform: scale(.92); }
+@keyframes kf-spin { to { transform: rotate(360deg); } }
+@keyframes kf-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes kf-twinkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.82) rotate(18deg); opacity: .85; } }
+@keyframes kf-pulse { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sc-kandy-fab, .sc-kandy-fab *, .sc-kandy-fab::before { animation: none !important; } }
