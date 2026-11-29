@@ -8,9 +8,11 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from django.core.cache import cache
+from django.http import HttpResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -165,3 +167,53 @@ def kandy_view(request):
         opts = [re.sub(r'^\s*(\d+[.)]|[-•*])\s*', '', ln).strip(' "\'\t') for ln in text.splitlines() if ln.strip()][:3]
         return Response({"replies": opts})
     return Response({"reply": text})
+
+
+# ---------------------------------------------------------------- speech: text -> mp3 so Kandy talks on every phone
+# (the phone's own speech engine is missing or silent in many Android WebViews and has no Tamil voice)
+TTS_URL = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={lang}&q={q}'
+TTS_CHUNK = 180
+
+
+def _chunks(text):
+    """Split into pieces of at most TTS_CHUNK characters, at sentence ends or spaces."""
+    parts, cur = [], ''
+    for sent in re.split(r'(?<=[.!?।])\s+', text.strip()):
+        while len(sent) > TTS_CHUNK:
+            cut = sent.rfind(' ', 0, TTS_CHUNK)
+            if cut <= 0:
+                cut = TTS_CHUNK
+            parts.append(sent[:cut].strip()); sent = sent[cut:].strip()
+        if len(cur) + len(sent) + 1 > TTS_CHUNK and cur:
+            parts.append(cur); cur = sent
+        else:
+            cur = (cur + ' ' + sent).strip()
+    if cur:
+        parts.append(cur)
+    return [p for p in parts if p]
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def kandy_speak_view(request):
+    text = re.sub(r'[*_`#>]+', '', str(request.data.get('text') or '')).strip()[:700]
+    if not text:
+        raise ValidationError({"error": "Nothing to say."})
+    key = f'kandy_tts:{request.user.id}'
+    n = cache.get(key, 0)
+    if n >= 40:
+        return Response({"error": "Slow down machan."}, status=429)
+    cache.set(key, n + 1, 60)
+    lang = 'ta' if re.search(r'[\u0b80-\u0bff]', text) else 'en'
+    audio = b''
+    for piece in _chunks(text)[:5]:
+        req = urllib.request.Request(TTS_URL.format(lang=lang, q=urllib.parse.quote(piece)),
+                                     headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                audio += r.read()
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return Response({"error": "Voice is not available right now."}, status=502)
+    if not audio:
+        return Response({"error": "Voice is not available right now."}, status=502)
+    return HttpResponse(audio, content_type='audio/mpeg')
