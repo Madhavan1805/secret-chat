@@ -20,6 +20,7 @@ import { requestNotifyPermission, notifyPermission, setActiveChat } from './noti
 import { pushLogin, pushLogout } from './push';
 import { useBackClose } from './backClose';
 import { NotesStrip, NoteSheet } from './Notes';
+import { KandyOrb } from './Kandy';
 import { forgetAccount, listAccounts, switchAccount, wipeSession } from './accounts';
 import { BsCheck, BsCheckAll } from 'react-icons/bs';
 
@@ -622,6 +623,14 @@ function Home() {
               {globalOpen && <GlobalSearch T={T} onClose={() => setGlobalOpen(false)} onOpen={(r) => { setGlobalOpen(false); navigate(`/chat/${encodeURIComponent(r.name)}`, { state: r.is_group ? { chatId: r.chat_id } : {} }); }} />}
 
               {!ql && <NotesStrip T={T} me={me} notes={notes} friends={friends} onEditMine={() => setNoteOpen(true)} onLiked={fetchNotes} onError={(m) => ask({ type: 'alert', title: m })} />}
+
+              {(!ql || 'kandy ai'.includes(ql)) && !sel && (
+                <div className="sc-row" role="button" tabIndex={0} onClick={() => navigate('/kandy')} onKeyDown={(e) => { if (e.key === 'Enter') navigate('/kandy'); }}>
+                  <KandyOrb size={52} />
+                  <div className="sc-row-main"><h3 className="sc-row-name"><span className="t">Kandy</span><span className="sc-badge" style={{ position: 'static', minWidth: 0, height: 18, padding: '0 7px', fontSize: 10.5 }}>AI</span></h3><span className="sc-row-sub">Your AI friend. Ask me anything</span></div>
+                  <BiChevronRight style={{ fontSize: 22, color: 'var(--sub)' }} />
+                </div>
+              )}
 
               {!ql && archivedCount > 0 && (
                 <div className="sc-row" role="button" tabIndex={0} onClick={() => setShowArchived((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter') setShowArchived((v) => !v); }}>

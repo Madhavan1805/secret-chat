@@ -5,6 +5,7 @@ import Register from './Register';
 import ForgotPassword from './ForgotPassword';
 import Home from './Home';
 const Reels = React.lazy(() => import('./Reels'));
+const Kandy = React.lazy(() => import('./Kandy'));
 import ChatView from './ChatView';
 import CallManager from './CallManager';
 import GlobalEvents from './GlobalEvents';
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/home" element={<RequireAuth><Home /></RequireAuth>} />
         <Route path="/reels" element={<RequireAuth><React.Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}><Reels /></React.Suspense></RequireAuth>} />
+        <Route path="/kandy" element={<RequireAuth><React.Suspense fallback={<div style={{ minHeight: '100vh' }} />}><Kandy /></React.Suspense></RequireAuth>} />
         <Route path="/chat/:contactName" element={<RequireAuth><ChatView /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
