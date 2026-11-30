@@ -666,3 +666,19 @@ class ReelReport(models.Model):
 
     class Meta:
         unique_together = ('reel', 'user')
+
+
+class ScheduledItem(models.Model):
+    """A message Kandy will send later on the owner's behalf, or a reminder for the owner. Created only after the user confirms."""
+    KINDS = (('message', 'Message'), ('reminder', 'Reminder'))
+    owner = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='scheduled_items')
+    kind = models.CharField(max_length=10, choices=KINDS, default='message')
+    receiver = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='+', null=True, blank=True)
+    text = models.CharField(max_length=1000)
+    send_at = models.DateTimeField(db_index=True)
+    sent = models.BooleanField(default=False)
+    failed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['send_at']

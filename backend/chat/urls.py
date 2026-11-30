@@ -26,6 +26,7 @@ from .views import (
     StatusViewSet, CallViewSet,
 )
 from .kandy import kandy_view, kandy_speak_view
+from .kandy_actions import scheduled_view, scheduled_delete_view, catchup_view
 from .notes import notes_view, note_like_view
 from .music import music_search
 from .reels import (reels_view, reel_delete_view, reel_like_view, reel_view_view, reel_comments_view,
@@ -56,6 +57,9 @@ urlpatterns = [
     path('feedback/', feedback_view),
     path('kandy/', kandy_view),
     path('kandy/speak/', kandy_speak_view),
+    path('kandy/catchup/', catchup_view),
+    path('scheduled/', scheduled_view),
+    path('scheduled/<int:pk>/', scheduled_delete_view),
     path('reels/', reels_view),
     path('reels/explore/', reels_explore_view),
     path('reels/<int:pk>/', reel_delete_view),

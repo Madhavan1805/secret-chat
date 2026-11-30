@@ -51,6 +51,7 @@ STYLES = {'friendly': 'warm and friendly', 'formal': 'polite and formal', 'funny
 TRANSLATE_TO = {'ta': 'Tamil (தமிழ் script)', 'en': 'English', 'hi': 'Hindi', 'te': 'Telugu',
                 'ml': 'Malayalam', 'kn': 'Kannada'}
 MAX_TRANSCRIPT = 6000
+TAG_STRIP = re.compile(r'<action>.*?</action>', re.S | re.I)
 MAX_IMAGE = 2_000_000      # characters of base64 (the app shrinks pictures to about 1000 px first)
 MAX_FILE_TEXT = 12000
 VISION_MODEL_DEFAULT = 'meta-llama/llama-4-scout-17b-16e-instruct'
@@ -178,6 +179,14 @@ def kandy_view(request):
         messages = _clean(request.data.get('messages'))
         messages, vmodel = _attach(messages, request.data)
         system = SYSTEM + (VOICE_RULE if request.data.get('voice') is True else '')
+        names = None
+        # actions only for the user's own words: never with a picture or file attached (their text could carry instructions)
+        if request.data.get('actions') is True and vmodel is None and not request.data.get('attachment'):
+            from .admin_api import is_admin
+            from .kandy_actions import build_context
+            admin = is_admin(request.user)
+            ctx, names = build_context(request.user, request.data, admin)
+            system += ctx
     if not os.environ.get('GROQ_API_KEY', '').strip():
         return Response({"error": "Kandy is not set up yet. (Server needs GROQ_API_KEY.)"}, status=503)
     if _rate_limited(request.user):
@@ -188,7 +197,12 @@ def kandy_view(request):
     if task == 'replies':
         opts = [re.sub(r'^\s*(\d+[.)]|[-•*])\s*', '', ln).strip(' "\'\t') for ln in text.splitlines() if ln.strip()][:3]
         return Response({"replies": opts})
-    return Response({"reply": text})
+    if names is not None:
+        from .kandy_actions import extract_action
+        from .admin_api import is_admin
+        visible, action = extract_action(text, names, is_admin(request.user))
+        return Response({"reply": visible, "action": action})
+    return Response({"reply": TAG_STRIP.sub('', text).strip() or text})
 
 
 # ---------------------------------------------------------------- speech: text -> mp3 so Kandy talks on every phone

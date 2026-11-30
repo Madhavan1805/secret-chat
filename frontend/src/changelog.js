@@ -2,6 +2,16 @@
 // Add a new entry on top (with a new id) for every release.
 export const CHANGELOG = [
   {
+    id: '2026-11-30', date: '30 Nov 2026', title: 'Kandy can run your app',
+    items: [
+      '🧭 Ask Kandy to open a chat, a page, change the theme or the display size',
+      '✉️ Say "send Ravi good morning" and Kandy sends it after you tap Confirm',
+      '📞 Ask Kandy to call a friend, voice or video',
+      '⏰ Schedule messages and set reminders, see them under ⋮ Scheduled',
+      '📰 Kandy catches you up on messages you missed',
+    ],
+  },
+  {
     id: '2026-11-21', date: '21 Nov 2026', title: 'Cleaner chats, calls and Reels',
     items: [
       '🗂️ Kandy keeps your old chats: use the ⋮ menu for New chat and Chat history, like ChatGPT',
