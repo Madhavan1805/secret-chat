@@ -1,11 +1,12 @@
 // Kandy: the built-in AI friend. Talks to /api/kandy/ (the Groq key lives on the server, never in the app).
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BiArrowBack, BiSend, BiMicrophone, BiMicrophoneOff, BiStop, BiVolumeFull, BiVolumeMute, BiTrash, BiX, BiImageAlt, BiPaperclip, BiDotsVerticalRounded, BiPlus, BiHistory, BiFile } from 'react-icons/bi';
+import { BiArrowBack, BiSend, BiMicrophone, BiMicrophoneOff, BiStop, BiVolumeFull, BiVolumeMute, BiTrash, BiX, BiImageAlt, BiPaperclip, BiDotsVerticalRounded, BiPlus, BiHistory, BiFile, BiTime, BiCheck } from 'react-icons/bi';
 import api from './api';
 import { errMsg } from './config';
 import { KandyOrb } from './KandyOrb';
-import { THEME_CSS, resolveTheme, getAppTheme, themeVars, paintPage } from './theme';
+import { THEME_CSS, resolveTheme, getAppTheme, setAppTheme, themeVars, paintPage } from './theme';
+import { setUiScale } from './uiScale';
 
 const SUGGESTIONS = ['Hi Kandy, ena panra?', 'Oru joke sollu', 'Tamil la pesu', '/imagine a cat astronaut on the moon'];
 const IMAGINE = /^\s*(?:\/imagine|imagine|draw|\/draw)\s+(.{3,300})$/i;
@@ -96,6 +97,29 @@ const shrinkImage = (file) => new Promise((resolve, reject) => {
   im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
   im.src = url;
 });
+// ---- actions: Kandy proposes, the user confirms anything that sends, calls or schedules ----
+const SIZE_VAL = { smallest: 0.8, small: 0.9, default: 1, large: 1.1, largest: 1.2 };
+const MODE_NAME = { default: 'Wax & Ink (dark)', midnight: 'Midnight', light: 'Light', classic: 'Classic' };
+const PAGE_NAME = { home: 'Messages', groups: 'Groups', status: 'Status', calls: 'Calls', reels: 'Reels', kandy: 'Kandy', profile: 'Your profile', settings: 'Settings', feedback: 'Feedback', whatsnew: "What's new" };
+const NEEDS_CONFIRM = new Set(['send_message', 'start_call', 'schedule_message', 'remind']);
+const localIso = () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0'), o = -d.getTimezoneOffset(), a = Math.abs(o);
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${o >= 0 ? '+' : '-'}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+};
+const whenText = (iso) => { try { return new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return iso; } };
+const describe = (a) => ({
+  send_message: `Send to ${a.name}: "${a.text}"`,
+  start_call: `${a.call_type === 'video' ? 'Video' : 'Voice'} call ${a.name}`,
+  schedule_message: `Send to ${a.name} on ${whenText(a.at)}: "${a.text}"`,
+  remind: `Remind you on ${whenText(a.at)}: ${a.text}`,
+  open_chat: `Open chat with ${a.name}`,
+  open_page: `Open ${PAGE_NAME[a.page] || a.page}`,
+  set_theme: `Switch theme to ${MODE_NAME[a.mode] || a.mode}`,
+  set_display_size: `Set display size to ${a.size}`,
+  catch_up: 'Catch you up on unread messages',
+  show_scheduled: 'Show your scheduled messages and reminders',
+  admin_stats: 'Show app stats',
+}[a.type] || 'Do this');
 const TEXT_EXT = /\.(txt|md|csv|json|log|xml|html|css|js|jsx|ts|py|java|c|cpp|sql|yaml|yml|ini)$/i;
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 
@@ -115,8 +139,10 @@ export default function Kandy() {
   const [listening, setListening] = useState(false);
   const [micLang, setMicLang] = useState(() => { try { return localStorage.getItem('kandy_mic') || 'en-IN'; } catch (e) { return 'en-IN'; } });
   const [live, setLive] = useState(false);
+  const [sched, setSched] = useState(null);      // list of scheduled items when the panel is open
   const [liveState, setLiveState] = useState('listening');   // listening | thinking | speaking | paused
   const [caption, setCaption] = useState('');
+  const friendsRef = useRef([]);
   const endRef = useRef(null);
   const recRef = useRef(null);
   const taRef = useRef(null);
@@ -127,6 +153,19 @@ export default function Kandy() {
   msgsRef.current = msgs; langRef.current = micLang;
 
   useEffect(() => { paintPage(T); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Kandy needs to know your friends so she can open chats, send messages and call
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const [u, r, me] = await Promise.all([api.get('users/'), api.get('requests/'), api.get('users/me/').catch(() => null)]);
+        const myId = me && me.data && me.data.id;
+        const ids = new Set((r.data || []).filter((x) => x.status === 'accepted').map((x) => (x.sender === myId ? x.receiver : x.sender)));
+        if (!off) friendsRef.current = (u.data || []).filter((x) => ids.has(x.id)).map((x) => ({ id: x.id, name: x.username }));
+      } catch (e) { /* Kandy still chats; she just can't act on friends */ }
+    })();
+    return () => { off = true; };
+  }, []);
   // keep the open conversation inside the history list (and save it)
   useEffect(() => {
     setConvs((c) => {
@@ -167,14 +206,72 @@ export default function Kandy() {
       const body = { messages: history, voice };
       if (att && att.kind === 'image') body.image = att.data;
       if (att && att.kind === 'file') body.attachment = { name: att.name, text: att.text };
+      if (!att) { body.actions = true; body.friends = friendsRef.current.map((f) => f.name); body.now = localIso(); }
       const res = await api.post('kandy/', body);
       const reply = (res.data && res.data.reply) || '';
-      setMsgs((m) => [...m, { role: 'assistant', content: reply }]);
+      const action = !att && res.data && res.data.action ? res.data.action : null;
+      const idx = next.length;
+      setMsgs((m) => [...m, { role: 'assistant', content: reply, ...(action ? { action, astate: NEEDS_CONFIRM.has(action.type) ? 'pending' : 'running' } : {}) }]);
+      if (action && !NEEDS_CONFIRM.has(action.type)) setTimeout(() => runAction(idx, action), 700);
       return reply;
     } catch (e) {
       setErr(errMsg(e, "Kandy can't reach her brain right now."));
       return '';
     } finally { setBusy(false); }
+  };
+
+  const mark = (idx, astate, anote) => setMsgs((m) => m.map((x, i) => (i === idx ? { ...x, astate, anote } : x)));
+  const addBot = (content) => setMsgs((m) => [...m, { role: 'assistant', content }]);
+  const friendOf = (name) => friendsRef.current.find((f) => f.name.toLowerCase() === String(name).toLowerCase());
+  const runAction = async (idx, a) => {
+    mark(idx, 'running');
+    try {
+      switch (a.type) {
+        case 'open_chat': { const f = friendOf(a.name); if (!f) throw new Error('Friend not found'); endLive(); navigate(`/chat/${encodeURIComponent(f.name)}`, { state: { friendId: f.id } }); return; }
+        case 'open_page': {
+          endLive();
+          if (a.page === 'reels') navigate('/reels');
+          else if (a.page === 'kandy') { mark(idx, 'done', 'You are already here'); return; }
+          else navigate('/home', { state: { tab: { home: 'chats', groups: 'groups', status: 'status', calls: 'calls', profile: 'profile', settings: 'profile', whatsnew: 'profile', feedback: 'profile' }[a.page] || 'chats', feedback: a.page === 'feedback' } });
+          return;
+        }
+        case 'set_theme': { setAppTheme(a.mode); paintPage(resolveTheme(a.mode)); window.dispatchEvent(new Event('storage')); mark(idx, 'done', `Theme: ${MODE_NAME[a.mode]}. Open Home to see it everywhere.`); return; }
+        case 'set_display_size': { setUiScale(SIZE_VAL[a.size]); mark(idx, 'done', `Display size: ${a.size}`); return; }
+        case 'send_message': {
+          const f = friendOf(a.name); if (!f) throw new Error('Friend not found');
+          const fd = new FormData(); fd.append('receiver', f.id); fd.append('content', a.text);
+          await api.post('messages/', fd); mark(idx, 'done', `Sent to ${a.name}`); return;
+        }
+        case 'start_call': {
+          const f = friendOf(a.name); if (!f) throw new Error('Friend not found');
+          window.dispatchEvent(new CustomEvent('chat:start-call', { detail: { friendId: f.id, name: f.name, callType: a.call_type } }));
+          mark(idx, 'done', `Calling ${a.name}…`); return;
+        }
+        case 'schedule_message': {
+          const f = friendOf(a.name); if (!f) throw new Error('Friend not found');
+          await api.post('scheduled/', { kind: 'message', receiver: f.id, text: a.text, at: a.at }); mark(idx, 'done', `Scheduled for ${whenText(a.at)}`); return;
+        }
+        case 'remind': await api.post('scheduled/', { kind: 'reminder', text: a.text, at: a.at }); mark(idx, 'done', `Reminder set for ${whenText(a.at)}`); return;
+        case 'catch_up': { const r = await api.post('kandy/catchup/'); mark(idx, 'done'); addBot(r.data.reply); if (speakOn && r.data.reply) sayAsync(r.data.reply); return; }
+        case 'show_scheduled': {
+          const r = await api.get('scheduled/'); mark(idx, 'done');
+          addBot(r.data.length ? r.data.map((s) => `• ${whenText(s.send_at)}: ${s.kind === 'reminder' ? 'Reminder' : `To ${s.to}`} - ${s.text}`).join('\n') : 'Nothing is scheduled.');
+          setSched(r.data); return;
+        }
+        case 'admin_stats': {
+          const d = (await api.get('admin-api/stats/')).data; mark(idx, 'done');
+          addBot(`Users ${d.total} · online ${d.online} · new today ${d.new_today}\nMessages today ${d.messages_today} · active 24h ${d.active_24h}\nOpen reports ${d.open_reports} · open feedback ${d.open_feedback} · banned ${d.banned}`); return;
+        }
+        default: mark(idx, 'error', 'Unknown action');
+      }
+    } catch (e) { mark(idx, 'error', errMsg(e, 'That did not work.')); }
+  };
+  const cancelSched = async (id) => {
+    try { await api.delete(`scheduled/${id}/`); setSched((s) => (s || []).filter((x) => x.id !== id)); } catch (e) { setErr(errMsg(e, 'Could not cancel that.')); }
+  };
+  const openSched = async () => {
+    setMenu(false);
+    try { const r = await api.get('scheduled/'); setSched(r.data); } catch (e) { setErr(errMsg(e, 'Could not load scheduled items.')); }
   };
 
   const send = async (raw) => {
@@ -312,12 +409,31 @@ export default function Kandy() {
               <div className="kd-menu" role="menu">
                 <button type="button" role="menuitem" onClick={newChat}><BiPlus /> New chat</button>
                 <button type="button" role="menuitem" onClick={() => { setMenu(false); setDrawer(true); }}><BiHistory /> Chat history</button>
+                <button type="button" role="menuitem" onClick={openSched}><BiTime /> Scheduled</button>
                 <button type="button" role="menuitem" className="danger" onClick={clearAll}><BiTrash /> Delete all chats</button>
               </div>
             </>
           )}
         </div>
       </header>
+
+      {sched && (
+        <>
+          <div className="kd-scrim dim" onClick={() => setSched(null)} />
+          <aside className="kd-drawer kd-sched" aria-label="Scheduled">
+            <div className="kd-dr-top"><b>Scheduled</b><button type="button" className="sc-iconbtn" aria-label="Close" onClick={() => setSched(null)}><BiX /></button></div>
+            <div className="kd-dr-list hide-scroll">
+              {sched.length === 0 && <p className="kd-dr-empty">Nothing yet. Say "remind me at 6 pm to call amma" or "send Ravi good morning at 7 am tomorrow".</p>}
+              {sched.map((s) => (
+                <div key={s.id} className="kd-dr-item">
+                  <div className="kd-dr-open"><span className="t">{s.kind === 'reminder' ? 'Reminder' : `To ${s.to}`}: {s.text}</span><span className="s">{whenText(s.send_at)}</span></div>
+                  <button type="button" className="kd-dr-del" aria-label="Cancel this" onClick={() => cancelSched(s.id)}><BiTrash /></button>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </>
+      )}
 
       {drawer && (
         <>
@@ -354,6 +470,21 @@ export default function Kandy() {
               {m.image && <KandyImage src={m.image} alt={m.content} />}
               {m.attach && (m.attach.thumb ? <img className="kd-att-img" src={m.attach.thumb} alt={m.attach.name || 'Picture'} /> : <div className="kd-att-file"><BiFile /> {m.attach.name}</div>)}
               {m.content}
+              {m.action && (
+                <div className={`kd-act ${m.astate || ''}`}>
+                  <div className="kd-act-t">{describe(m.action)}</div>
+                  {m.astate === 'pending' && (
+                    <div className="kd-act-b">
+                      <button type="button" className="ok" onClick={() => runAction(i, m.action)}><BiCheck /> Confirm</button>
+                      <button type="button" onClick={() => mark(i, 'cancelled')}>Cancel</button>
+                    </div>
+                  )}
+                  {m.astate === 'running' && <div className="kd-act-s">Working…</div>}
+                  {m.astate === 'done' && <div className="kd-act-s ok"><BiCheck /> {m.anote || 'Done'}</div>}
+                  {m.astate === 'cancelled' && <div className="kd-act-s">Cancelled</div>}
+                  {m.astate === 'error' && <div className="kd-act-s bad">{m.anote}</div>}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -423,6 +554,20 @@ const KD_CSS = `
 .kd-msg { display: flex; align-items: flex-end; gap: 8px; }
 .kd-msg.me { justify-content: flex-end; }
 .kd-bubble { max-width: 82%; padding: 10px 14px; border-radius: 20px; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kd-act { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 8%, transparent); border: 1px solid var(--line); animation: kd-actin .45s cubic-bezier(.2,1.3,.4,1) both; }
+.kd-act.pending { border-color: var(--accent, #E03A50); box-shadow: 0 0 0 0 rgba(224,58,80,.4); animation: kd-actin .45s cubic-bezier(.2,1.3,.4,1) both, kd-actglow 1.8s ease-out 2; }
+.kd-act-t { font-weight: 600; font-size: 14px; }
+.kd-act-b { display: flex; gap: 8px; margin-top: 10px; }
+.kd-act-b button { flex: 1; border: 1px solid var(--line); background: transparent; color: var(--text); padding: 9px 12px; border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: transform .15s; }
+.kd-act-b button:active { transform: scale(.95); }
+.kd-act-b button.ok { background: linear-gradient(135deg, #FF8795, #E03A50 55%, #8E1230); color: #fff; border-color: transparent; }
+.kd-act-s { margin-top: 6px; font-size: 13px; opacity: .8; display: flex; align-items: center; gap: 6px; }
+.kd-act-s.ok { color: #2fbf71; opacity: 1; animation: kd-actin .4s both; }
+.kd-act-s.bad { color: #ff6b6b; opacity: 1; }
+.kd-act.cancelled { opacity: .6; }
+@keyframes kd-actin { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes kd-actglow { 0% { box-shadow: 0 0 0 0 rgba(224,58,80,.45); } 100% { box-shadow: 0 0 0 12px rgba(224,58,80,0); } }
+@media (prefers-reduced-motion: reduce) { .kd-act, .kd-act-s.ok { animation: none; } }
 .kd-msg.me .kd-bubble { background: var(--mine); color: var(--mine-text); border-bottom-right-radius: 6px; }
 .kd-msg.bot .kd-bubble { background: var(--other); color: var(--text); border-bottom-left-radius: 6px; }
 .kd-dots { display: flex; gap: 5px; align-items: center; padding: 14px 16px; }

@@ -364,6 +364,11 @@ class UserViewSet(viewsets.ModelViewSet):
         CustomUser.objects.filter(last_seen__lt=now - timedelta(minutes=1)).update(
             is_online=False, typing_with=None)
         Message.objects.filter(receiver=request.user, status='sent').update(status='delivered')
+        try:
+            from .kandy_actions import process_due
+            process_due()                       # send scheduled messages / reminders that are due
+        except Exception:
+            pass
         return Response({"status": "online"})
 
     @action(detail=False, methods=['patch'])

@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { BiSearch, BiCheck, BiX, BiBell, BiUserPlus, BiLock, BiDotsVerticalRounded, BiPhoneCall, BiPhoneIncoming, BiPhoneOutgoing, BiVideo, BiChat, BiGroup, BiAperture, BiUser, BiQrScan, BiArchive, BiChevronRight, BiVolumeMute, BiPlus, BiMessageSquareDetail, BiMoviePlay, BiTrash, BiUserMinus, BiCheckCircle } from 'react-icons/bi';
 import FeedbackSheet from './Feedback';
 import api from './api';
@@ -84,6 +84,7 @@ function NavBar({ tab, setTab, badges, onReels }) {
 
 function Home() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
   const [globalOpen, setGlobalOpen] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
@@ -95,6 +96,11 @@ function Home() {
   const [activity, setActivity] = useState([]);
   const [showFind, setShowFind] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  // Kandy (and other screens) can open Home on a given tab
+  useEffect(() => {
+    const st = location.state;
+    if (st && st.tab) { setActiveTab(st.tab); if (st.feedback) setShowFeedback(true); navigate('/home', { replace: true, state: null }); }
+  }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [findQuery, setFindQuery] = useState('');
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [muteFor, setMuteFor] = useState(null);
