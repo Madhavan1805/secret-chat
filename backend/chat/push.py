@@ -45,7 +45,7 @@ def _post(payload, on_success=None):
         print("ONESIGNAL ERROR:", repr(e), flush=True)  # never break sending a message
 
 
-def send_push(user_ids, title, body, data=None, on_success=None):
+def send_push(user_ids, title, body, data=None, on_success=None, extra=None):
     """Send a push to the given user ids (OneSignal external_id = user id)."""
     ids = ["u" + str(u) for u in user_ids if u is not None]
     if not ids:
@@ -59,6 +59,8 @@ def send_push(user_ids, title, body, data=None, on_success=None):
         # colour app icon shown beside the notification text (file: frontend/public/icon.png)
         "large_icon": os.environ.get("PUSH_LARGE_ICON", "https://secret-chat-umber.vercel.app/icon.png"),
     }
+    if extra:
+        payload.update(extra)
     # run in background so the API response is not delayed
     threading.Thread(target=_post, args=(payload, on_success), daemon=True).start()
 
