@@ -620,7 +620,7 @@ function Home() {
 
         <h1 className="sc-title">{tabTitle}<small>{tabSub}</small></h1>
 
-        <div className="sc-body hide-scroll">
+        <div key={activeTab} className="sc-body hide-scroll tab-in">
 
           {/* ------------------------------------------------ CHATS */}
           {activeTab === 'chats' && (

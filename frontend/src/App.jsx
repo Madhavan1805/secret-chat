@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useInRouterContext } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useInRouterContext, useLocation } from 'react-router-dom';
 import Login from './Login';
 import Register from './Register';
 import ForgotPassword from './ForgotPassword';
@@ -16,6 +16,12 @@ import { DownloadPage } from './GetApp';
 import Splash from './Splash';
 import OfflineScreen from './OfflineScreen';
 import MaintenanceGate from './MaintenanceGate';
+
+// every page change plays a short enter animation (a fresh element per path; it only fades and slides in)
+function RouteFx({ children }) {
+  const { pathname } = useLocation();
+  return <div key={pathname} className="route-fx">{children}</div>;
+}
 
 // pages that need a logged-in user: no token -> back to the login page
 function RequireAuth({ children }) {
@@ -38,7 +44,7 @@ export default function App() {
       <LockGate>
       <CallManager />
       <GlobalEvents />
-      <Routes>
+      <RouteFx><Routes>
         <Route path="/" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/download" element={<DownloadPage />} />
@@ -48,7 +54,7 @@ export default function App() {
         <Route path="/kandy" element={<RequireAuth><React.Suspense fallback={<div style={{ minHeight: '100vh' }} />}><Kandy /></React.Suspense></RequireAuth>} />
         <Route path="/chat/:contactName" element={<RequireAuth><ChatView /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes></RouteFx>
       </LockGate>
     </Shell>
   );

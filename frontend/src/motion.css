@@ -1,0 +1,82 @@
+/* Chatzy motion: one place for how the whole app moves.
+   Rules: motion answers a tap or shows what just changed; it is short (120-450ms); nothing blocks input;
+   everything is switched off for people who asked their phone for reduced motion. */
+:root {
+  --m-spring: cubic-bezier(.2, 1.25, .4, 1);
+  --m-out: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* ---- pages: a short fade and rise whenever you move to another screen ---- */
+.route-fx { animation: m-page .38s var(--m-out) backwards; }
+@keyframes m-page { from { opacity: 0; transform: translateY(14px) scale(.992); } }
+
+/* ---- Home tabs: content slides in when you switch tab ---- */
+.tab-in { animation: m-tab .32s var(--m-out) backwards; }
+@keyframes m-tab { from { opacity: 0; transform: translateX(18px); } }
+
+/* ---- lists: rows glide in one after another, only the first screenful ---- */
+.sc-row { animation: m-row .42s var(--m-out) backwards; transition: background .15s, transform .15s var(--m-out); }
+.sc-row:nth-child(1) { animation-delay: .02s; } .sc-row:nth-child(2) { animation-delay: .06s; }
+.sc-row:nth-child(3) { animation-delay: .10s; } .sc-row:nth-child(4) { animation-delay: .14s; }
+.sc-row:nth-child(5) { animation-delay: .18s; } .sc-row:nth-child(6) { animation-delay: .22s; }
+.sc-row:nth-child(7) { animation-delay: .26s; } .sc-row:nth-child(8) { animation-delay: .30s; }
+.sc-row:nth-child(n+9) { animation-delay: .32s; }
+@keyframes m-row { from { opacity: 0; transform: translateX(-22px); } }
+.sc-row:active { transform: scale(.985); }
+
+/* ---- touch feedback: everything you can tap gives a little ---- */
+.sc-btn, .sc-chip, .sc-pill, .sc-choice, .sc-menu button, .sc-seal-btn, .kd-chip, .kd-send, .kd-livebtn, .kd-lang { transition: transform .15s var(--m-out), background .2s, box-shadow .2s, opacity .2s; }
+.sc-pill:active, .sc-choice:active, .kd-chip:active, .kd-send:active, .kd-livebtn:active { transform: scale(.94); }
+.sc-card { transition: transform .2s var(--m-out), box-shadow .2s; }
+.sc-card:active { transform: scale(.985); }
+
+/* ---- bottom bar: the active tab grows smoothly and its icon hops ---- */
+.sc-nav-item { transition: flex .38s var(--m-spring), background .25s, color .25s, transform .15s; }
+.sc-nav-item:active { transform: scale(.9); }
+.sc-nav-item[aria-current="page"] svg { animation: m-hop .5s var(--m-spring); }
+.sc-nav-item[aria-current="page"] .lbl { animation: m-lbl .3s .08s var(--m-out) backwards; }
+@keyframes m-hop { 0% { transform: translateY(0) scale(.7); } 45% { transform: translateY(-5px) scale(1.15); } 100% { transform: none; } }
+@keyframes m-lbl { from { opacity: 0; transform: translateX(-6px); } }
+
+/* ---- chat bubbles pop in; your own slide up from the right ---- */
+.sc-bubble { animation: m-bubble .28s var(--m-spring) backwards; transform-origin: bottom left; }
+.sc-bubble.mine { transform-origin: bottom right; }
+@keyframes m-bubble { from { opacity: 0; transform: scale(.86) translateY(8px); } }
+.sc-badge { animation: m-badge .45s var(--m-spring) backwards; }
+@keyframes m-badge { from { transform: scale(0); } }
+
+/* ---- sheets, menus and dialogs ---- */
+.sc-sheet { animation: sc-slide .34s var(--m-out) both; }
+.sc-menu, .kd-menu { animation: m-menu .22s var(--m-spring) backwards; transform-origin: top right; }
+@keyframes m-menu { from { opacity: 0; transform: scale(.86) translateY(-6px); } }
+.pm-back { animation: m-fade .2s ease backwards; }
+.pm-card { animation: m-dialog .34s var(--m-spring) backwards; }
+@keyframes m-fade { from { opacity: 0; } }
+@keyframes m-dialog { from { opacity: 0; transform: scale(.88) translateY(18px); } }
+.kd-drawer { animation: m-drawer .32s var(--m-out) backwards; }
+@keyframes m-drawer { from { transform: translateX(-100%); } }
+
+/* ---- floating buttons bounce in after the page settles ---- */
+.sc-kandy-fab { animation-name: m-fab-in, kf-float; animation-duration: .6s, 3.2s; animation-delay: .35s, .95s; animation-timing-function: var(--m-spring), ease-in-out; animation-iteration-count: 1, infinite; animation-fill-mode: backwards, none; }
+.sc-feedback-fab { animation: m-fab-in .6s .5s var(--m-spring) backwards; }
+@keyframes m-fab-in { from { opacity: 0; transform: scale(0) rotate(-90deg); } }
+
+/* ---- first-load placeholders: use class "sk" on any empty box ---- */
+.sk { position: relative; overflow: hidden; background: var(--raised, rgba(255,255,255,.08)); border-radius: 12px; }
+.sk::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.13) 50%, transparent 80%); transform: translateX(-100%); animation: m-shimmer 1.3s infinite; }
+@keyframes m-shimmer { to { transform: translateX(100%); } }
+
+/* ---- Kandy chat ---- */
+.kd-msg { animation: m-bubble .32s var(--m-spring) backwards; }
+.kd-chip { animation: m-row .5s var(--m-out) backwards; }
+.kd-chip:nth-child(2) { animation-delay: .08s; } .kd-chip:nth-child(3) { animation-delay: .16s; } .kd-chip:nth-child(4) { animation-delay: .24s; } .kd-chip:nth-child(n+5) { animation-delay: .3s; }
+.kd-hello { animation: m-page .6s var(--m-out) backwards; }
+
+/* ---- accessibility: people who ask for less motion get none ---- */
+@media (prefers-reduced-motion: reduce) {
+  .route-fx, .tab-in, .sc-row, .sc-bubble, .sc-badge, .sc-sheet, .sc-menu, .kd-menu, .pm-back, .pm-card, .kd-drawer, .kd-msg, .kd-chip, .kd-hello,
+  .sc-nav-item[aria-current="page"] svg, .sc-nav-item[aria-current="page"] .lbl { animation: none !important; }
+  .sc-kandy-fab, .sc-feedback-fab { animation: none !important; }
+  .sk::after { animation: none; }
+  * { scroll-behavior: auto !important; }
+}
