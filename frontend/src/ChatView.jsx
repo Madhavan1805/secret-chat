@@ -26,6 +26,8 @@ import { useChatExtras } from './chatExtras';
 import { useBackClose } from './backClose';
 import { pushLogin } from './push';
 import { playSound } from './sounds';
+import { confetti } from './confetti';
+import { isCelebration } from './celebrate';
 import EmojiPicker from './EmojiPicker';
 import ProfileModal from './ProfileModal';
 import { rainAll } from './fx';
@@ -128,6 +130,7 @@ function ChatView() {
   const [tick, setTick] = useState(0);
   const [showCount, setShowCount] = useState(60);        // only the newest messages are drawn, older ones load on demand
   const msgSig = useRef('');
+  const celebSeen = useRef(null);       // ids already looked at, so only NEW incoming greetings pop confetti
 
   const messagesEndRef = useRef(null);
   const chatContainerRef = useRef(null);
@@ -214,6 +217,18 @@ function ChatView() {
         msgSig.current = sig;
         setMessages(res.data);
         markRead(res.data);
+        // a friend's "Happy Birthday" / "Congrats" arriving while the chat is open: confetti (not for old history)
+        const mineNow = ids.current.me?.id;
+        if (celebSeen.current === null) celebSeen.current = new Set(res.data.map((m) => m.id));
+        else {
+          let party = false;
+          res.data.forEach((m) => {
+            if (celebSeen.current.has(m.id)) return;
+            celebSeen.current.add(m.id);
+            if (m.sender !== mineNow && m.message_type === 'text' && !m.time_lock && isCelebration(m.content)) party = true;
+          });
+          if (party) confetti();
+        }
         // double-tick / blue-tick sound when one of MY messages is delivered or read
         const mineId = ids.current.me?.id;
         if (mineId != null && !g) {
@@ -243,6 +258,7 @@ function ChatView() {
     setNotFound(false);
     setMessages([]);
     msgSig.current = '';
+    celebSeen.current = null;
     setShowCount(60);
     setMeta(null);
     setReceiver(null);
@@ -569,6 +585,8 @@ function ChatView() {
         if (response?.data) {
           setMessages((prev) => (prev.some((m) => m.id === response.data.id) ? prev : [...prev, response.data]));
           statusSeen.current.set(response.data.id, response.data.status);
+          if (celebSeen.current) celebSeen.current.add(response.data.id);
+          if (msgType === 'text' && first && !sendMode?.unlock_at && isCelebration(text)) confetti();
         }
         if (f) setSelectedFiles((prev) => prev.slice(1));          // this one is sent: the rest stay for a retry
         if (first) { setNewMessage(''); setReplyingTo(null); }
