@@ -1281,7 +1281,7 @@ function ChatView() {
                 {meta?.is_locked && <BiLock style={{ color: 'var(--accent)', fontSize: 15 }} aria-label="Locked" />}
                 {dTime > 0 && <span className="sc-badge" style={{ height: 18, minWidth: 0, fontSize: 10, gap: 3, display: 'inline-flex', alignItems: 'center' }}><BiTimer />{humanDuration(dTime)}</span>}
               </h2>
-              <span className={`sc-chat-sub${online ? ' on' : ''}`}>{subtitle}</span>
+              <span className={`sc-chat-sub${online ? ' on' : ''}`}>{/typing…$/.test(subtitle) ? <span className="m-typing">{subtitle.replace('…', '')}<i /><i /><i /></span> : subtitle}</span>
             </div>
           </div>
           <button type="button" className="sc-iconbtn" aria-label="Voice call"

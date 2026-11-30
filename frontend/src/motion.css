@@ -80,3 +80,72 @@
   .sk::after { animation: none; }
   * { scroll-behavior: auto !important; }
 }
+
+/* =====================  round 2  ===================== */
+
+/* chat rows: drag sideways, hints appear underneath */
+.sc-row { position: relative; touch-action: pan-y; }
+.m-swipe-hint { position: absolute; top: 0; bottom: 0; width: 96px; display: none; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; letter-spacing: .01em; color: #fff; pointer-events: none; }
+.m-swipe-hint.r { left: 100%; background: linear-gradient(90deg, #4f8cff, #7a5cff); }
+.m-swipe-hint.l { right: 100%; background: linear-gradient(270deg, #3ddc97, #1fa971); }
+.sc-row[data-swipe="left"] .m-swipe-hint.r, .sc-row[data-swipe="right"] .m-swipe-hint.l { display: flex; }
+.sc-row.armed .m-swipe-hint { animation: m-armed .25s var(--m-spring); filter: brightness(1.15); }
+@keyframes m-armed { from { transform: scale(.9); } }
+
+/* message bubbles: swipe right to reply */
+.m-reply-ico { position: absolute; left: 6px; top: 50%; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; font-weight: 700; background: var(--accent, #E03A50); color: #fff; opacity: 0; transform: scale(calc(var(--sw, 0) * .8)); pointer-events: none; transition: opacity .12s; }
+.m-replying .m-reply-ico { opacity: calc(var(--sw, 0)); }
+.m-reply-armed .m-reply-ico { transform: scale(1.18); box-shadow: 0 0 0 6px rgba(224,58,80,.22); transition: transform .2s var(--m-spring), box-shadow .2s; }
+
+/* send: the paper plane flies off while the bubble rises from the bar */
+.sc-seal-btn.stamp svg { animation: m-fly .55s var(--m-out); }
+@keyframes m-fly { 0% { transform: none; opacity: 1; } 40% { transform: translate(18px, -18px) scale(.6); opacity: 0; } 41% { transform: translate(-14px, 14px) scale(.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.sc-bubble.mine { animation-name: m-bubble-mine; animation-duration: .36s; }
+@keyframes m-bubble-mine { from { opacity: 0; transform: translate(22px, 34px) scale(.85); } }
+
+/* typing: three dots dance next to the word */
+.m-typing { display: inline-flex; align-items: baseline; gap: 1px; }
+.m-typing i { width: 4px; height: 4px; margin-left: 2px; border-radius: 50%; background: currentColor; display: inline-block; animation: m-dot 1.1s ease-in-out infinite; }
+.m-typing i:nth-child(2) { animation-delay: .15s; } .m-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes m-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+/* pull to refresh */
+.m-pull { position: absolute; left: 0; right: 0; top: 60px; z-index: 25; display: flex; justify-content: center; pointer-events: none; transform: translateY(calc(var(--p, 0) * 52px)); opacity: var(--p, 0); transition: transform .25s var(--m-out), opacity .2s; }
+.m-pull-seal { width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 32% 26%, #FF8795 0%, #E03A50 52%, #8E1230 100%); box-shadow: 0 6px 16px rgba(224,58,80,.45); transform: rotate(calc(var(--p, 0) * 360deg)) scale(calc(.5 + var(--p, 0) * .5)); }
+.m-pull.busy .m-pull-seal { animation: m-spin .8s linear infinite; }
+@keyframes m-spin { to { transform: rotate(360deg); } }
+
+/* status: each new status fades through */
+.m-xfade { animation: m-xfade .38s ease both; }
+@keyframes m-xfade { from { opacity: 0; transform: scale(1.04); } }
+
+/* reels / likes: the heart bursts when you like */
+.m-like { display: inline-flex; }
+.rl-act.on .m-like { animation: m-heart .6s var(--m-spring); }
+@keyframes m-heart { 0% { transform: scale(.3); } 45% { transform: scale(1.5) rotate(-8deg); } 100% { transform: scale(1); } }
+.rl-act:active .m-like { transform: scale(.8); }
+
+/* calls: ripples spread from the avatar while it rings */
+.cl-avatar { position: relative; }
+.cl-avatar.cl-pulse::before, .cl-avatar.cl-pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); animation: m-ripple 2.4s ease-out infinite; pointer-events: none; }
+.cl-avatar.cl-pulse::after { animation-delay: 1.2s; }
+@keyframes m-ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(2.3); opacity: 0; } }
+
+/* theme change: the new theme grows out of your tap (View Transitions) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+
+/* confetti */
+.m-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 99999; overflow: hidden; }
+.m-confetti i { position: absolute; width: 8px; height: 12px; border-radius: 2px; opacity: 0; animation: m-conf 1.5s cubic-bezier(.15,.7,.3,1) forwards; }
+@keyframes m-conf { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 260px)) rotate(var(--r)); } }
+
+/* Kandy's orb breathes while she thinks or talks */
+.m-orb-on { animation: m-orb 1.1s ease-in-out infinite; box-shadow: 0 0 0 0 rgba(163,92,255,.55); }
+@keyframes m-orb { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(163,92,255,.5); } 50% { transform: scale(1.12); box-shadow: 0 0 0 10px rgba(163,92,255,0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .m-xfade, .rl-act.on .m-like, .cl-avatar.cl-pulse::before, .cl-avatar.cl-pulse::after, .m-orb-on, .m-typing i, .sc-seal-btn.stamp svg, .m-pull.busy .m-pull-seal, .sc-row.armed .m-swipe-hint { animation: none !important; }
+  .m-confetti { display: none; }
+}

@@ -53,7 +53,7 @@ function YtSlide({ item, active, muted, setMuted, onShare }) {
       {pop && <div className="rl-pop"><BsHeartFill /></div>}
       {muted && active && <div className="rl-unmute">Tap to turn sound on</div>}
       <div className="rl-rail">
-        <button type="button" className={`rl-act ${liked ? 'on' : ''}`} onClick={() => like(!liked)} aria-label={liked ? 'Unlike' : 'Like'}><span className="rl-ico">{liked ? <BsHeartFill /> : <BsHeart />}</span><span>{liked ? 'Liked' : 'Like'}</span></button>
+        <button type="button" className={`rl-act ${liked ? 'on' : ''}`} onClick={() => like(!liked)} aria-label={liked ? 'Unlike' : 'Like'}><span key={liked ? 1 : 0} className="rl-ico m-like">{liked ? <BsHeartFill /> : <BsHeart />}</span><span>{liked ? 'Liked' : 'Like'}</span></button>
         <button type="button" className="rl-act" onClick={() => onShare({ yt: item.yt, title: item.title })} aria-label="Share"><span className="rl-ico"><BiSend /></span><span>Share</span></button>
         <a className="rl-act" href={`https://www.youtube.com/watch?v=${item.yt}`} target="_blank" rel="noopener noreferrer" aria-label="Open in YouTube"><span className="rl-ico"><BiLinkExternal /></span><span>YouTube</span></a>
       </div>
@@ -115,7 +115,7 @@ function Slide({ T, reel, active, near, muted, setMuted, onLike, onComments, onM
 
       <div className="rl-rail">
         <button type="button" className={`rl-act ${reel.liked ? 'on' : ''}`} onClick={() => onLike(reel)} aria-label={reel.liked ? 'Unlike' : 'Like'}>
-          <span className="rl-ico">{reel.liked ? <BsHeartFill /> : <BsHeart />}</span><span>{reel.likes}</span>
+          <span key={reel.liked ? 1 : 0} className="rl-ico m-like">{reel.liked ? <BsHeartFill /> : <BsHeart />}</span><span>{reel.likes}</span>
         </button>
         <button type="button" className="rl-act" onClick={() => onComments(reel)} aria-label="Comments"><span className="rl-ico"><BiCommentDetail /></span><span>{reel.comments}</span></button>
         <button type="button" className="rl-act" onClick={() => onShare({ id: reel.id, title: reel.caption, by: reel.user.username })} aria-label="Share"><span className="rl-ico"><BiSend /></span><span>Share</span></button>
