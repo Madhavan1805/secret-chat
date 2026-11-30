@@ -7,6 +7,7 @@ import { errMsg } from './config';
 import { KandyOrb } from './KandyOrb';
 import { THEME_CSS, resolveTheme, getAppTheme, setAppTheme, themeVars, paintPage } from './theme';
 import { setUiScale } from './uiScale';
+import { confetti } from './confetti';
 
 const SUGGESTIONS = ['Hi Kandy, ena panra?', 'Oru joke sollu', 'Tamil la pesu', '/imagine a cat astronaut on the moon'];
 const IMAGINE = /^\s*(?:\/imagine|imagine|draw|\/draw)\s+(.{3,300})$/i;
@@ -249,9 +250,9 @@ export default function Kandy() {
         }
         case 'schedule_message': {
           const f = friendOf(a.name); if (!f) throw new Error('Friend not found');
-          await api.post('scheduled/', { kind: 'message', receiver: f.id, text: a.text, at: a.at }); mark(idx, 'done', `Scheduled for ${whenText(a.at)}`); return;
+          await api.post('scheduled/', { kind: 'message', receiver: f.id, text: a.text, at: a.at }); mark(idx, 'done', `Scheduled for ${whenText(a.at)}`); confetti(); return;
         }
-        case 'remind': await api.post('scheduled/', { kind: 'reminder', text: a.text, at: a.at }); mark(idx, 'done', `Reminder set for ${whenText(a.at)}`); return;
+        case 'remind': await api.post('scheduled/', { kind: 'reminder', text: a.text, at: a.at }); mark(idx, 'done', `Reminder set for ${whenText(a.at)}`); confetti(); return;
         case 'catch_up': { const r = await api.post('kandy/catchup/'); mark(idx, 'done'); addBot(r.data.reply); if (speakOn && r.data.reply) sayAsync(r.data.reply); return; }
         case 'show_scheduled': {
           const r = await api.get('scheduled/'); mark(idx, 'done');
@@ -397,7 +398,7 @@ export default function Kandy() {
       <style>{KD_CSS}</style>
       <header className="kd-head">
         <button type="button" className="sc-iconbtn" aria-label="Back" onClick={() => { endLive(); navigate('/home'); }}><BiArrowBack /></button>
-        <KandyOrb size={40} />
+        <KandyOrb size={40} active={busy} />
         <div className="kd-title"><b>Kandy</b><small>{busy ? 'typing…' : 'AI friend'}</small></div>
         <button type="button" className="kd-livebtn" onClick={startLive} aria-label="Start live voice conversation"><KandyOrb size={20} /> Live</button>
         <button type="button" className={`sc-iconbtn${speakOn ? ' on' : ''}`} aria-label={speakOn ? 'Turn voice replies off' : 'Turn voice replies on'} aria-pressed={speakOn} onClick={toggleSpeak}>{speakOn ? <BiVolumeFull /> : <BiVolumeMute />}</button>
@@ -514,7 +515,7 @@ export default function Kandy() {
       {live && (
         <div className="kd-live" data-state={liveState} role="region" aria-label="Live conversation with Kandy">
           <button type="button" className="kd-live-orb" onClick={interrupt} aria-label={liveState === 'speaking' ? 'Tap to interrupt Kandy' : 'Kandy'}>
-            <i className="kd-ring" /><i className="kd-ring r2" /><KandyOrb size={64} />
+            <i className="kd-ring" /><i className="kd-ring r2" /><KandyOrb size={64} active={liveState === 'speaking'} />
           </button>
           <div className="kd-live-mid">
             <div className="kd-live-state">{{ listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking · tap orb to interrupt', paused: 'Mic paused' }[liveState]}</div>

@@ -589,7 +589,7 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
             </div>
 
             {/* media */}
-            <div className="flex-grow-1 position-relative d-flex align-items-center justify-content-center" style={{ minHeight: 0 }}>
+            <div key={st.id} className="flex-grow-1 position-relative d-flex align-items-center justify-content-center m-xfade" style={{ minHeight: 0 }}>
               {st.media_type === 'video' ? (
                 <video
                   key={st.id}

@@ -140,6 +140,7 @@ function MessageBubbleInner({
   const rainFired = useRef(false);
   const rowRef = useRef(null);
   const [viewer, setViewer] = useState(false);
+  const zoomFrom = useRef(null);
   const [statusOpen, setStatusOpen] = useState(false);       // tapped the status a reply was about
   const [picker, setPicker] = useState(false);               // "+" -> pick any emoji as a reaction
   const [expanded, setExpanded] = useState(false);         // long text: "Read more"
@@ -190,14 +191,31 @@ function MessageBubbleInner({
     touch.current.y = t.clientY;
     touch.current.timer = setTimeout(openMenu, 550);       // long press
   };
+  const bubbleEl = useRef(null);
   const move = (e) => {
     const t = e.touches[0];
-    if (Math.abs(t.clientX - touch.current.x) > 10 || Math.abs(t.clientY - touch.current.y) > 10) {
+    const dx = t.clientX - touch.current.x, dy = t.clientY - touch.current.y;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
       clearTimeout(touch.current.timer);
     }
+    // the bubble follows your finger to the right; a reply arrow appears and pops when you pass the line
+    const el = bubbleEl.current, row = rowRef.current;
+    if (el && row && dx > 10 && Math.abs(dy) < 30) {
+      const d = Math.min(dx * 0.6, 72);
+      el.style.transition = 'none'; el.style.transform = `translateX(${d}px)`;
+      row.style.setProperty('--sw', String(Math.min(1, d / 40)));
+      row.classList.toggle('m-reply-armed', d > 36);
+      row.classList.add('m-replying');
+    }
+  };
+  const resetSwipe = () => {
+    const el = bubbleEl.current, row = rowRef.current;
+    if (el) { el.style.transition = 'transform .3s cubic-bezier(.2,1.25,.4,1)'; el.style.transform = ''; setTimeout(() => { if (el) el.style.transition = ''; }, 320); }
+    if (row) { row.classList.remove('m-replying', 'm-reply-armed'); row.style.removeProperty('--sw'); }
   };
   const end = (e) => {
     clearTimeout(touch.current.timer);
+    resetSwipe();
     const t = e.changedTouches[0];
     if (t.clientX - touch.current.x > 60 && Math.abs(t.clientY - touch.current.y) < 30) { onReply(msg); return; }
     const still = Math.abs(t.clientX - touch.current.x) < 10 && Math.abs(t.clientY - touch.current.y) < 10;
@@ -252,9 +270,11 @@ function MessageBubbleInner({
       className={`d-flex flex-column ${isMe ? 'align-items-end' : 'align-items-start'} mb-2 position-relative`}
       style={{ transition: 'background .4s', background: highlighted ? 'rgba(250,204,21,0.25)' : 'transparent', borderRadius: 8 }}
     >
+      <span className="m-reply-ico" aria-hidden="true">↩</span>
       {isGroup && !isMe && <small style={{ color: T.accent, fontSize: 11, marginLeft: 6 }}>{msg.sender_name}</small>}
 
       <div
+        ref={bubbleEl}
         className={`sc-bubble ${isMe ? 'mine' : 'theirs'}${isSticker ? ' sticker' : ''} position-relative`}
         onContextMenu={(e) => { e.preventDefault(); openMenu(); }}
         onDoubleClick={(e) => doubleLike(e.clientX, e.clientY)}
@@ -291,7 +311,7 @@ function MessageBubbleInner({
           <>
             {isImage && (
               <img
-                src={getPicUrl(msg.file_url)} alt="" loading="lazy" decoding="async" onClick={() => setViewer(true)}
+                src={getPicUrl(msg.file_url)} alt="" loading="lazy" decoding="async" onClick={(e) => { zoomFrom.current = e.currentTarget.getBoundingClientRect(); setViewer(true); }}
                 style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 10, display: 'block', cursor: 'zoom-in' }}
               />
             )}
@@ -355,7 +375,7 @@ function MessageBubbleInner({
       </div>
 
       {viewer && (isImage || isVideo) && (
-        <MediaViewer src={getPicUrl(msg.file_url)} type={isVideo ? 'video' : 'image'} name={msg.file_name} onClose={() => setViewer(false)} />
+        <MediaViewer from={zoomFrom.current} src={getPicUrl(msg.file_url)} type={isVideo ? 'video' : 'image'} name={msg.file_name} onClose={() => setViewer(false)} />
       )}
 
       {statusOpen && msg.status_preview && <StatusPeek st={msg.status_preview} onClose={() => setStatusOpen(false)} />}

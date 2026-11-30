@@ -23,17 +23,48 @@ import { NotesStrip, NoteSheet } from './Notes';
 import { KandyOrb } from './KandyOrb';
 import { forgetAccount, listAccounts, switchAccount, wipeSession } from './accounts';
 import { BsCheck, BsCheckAll } from 'react-icons/bs';
+import { usePullRefresh, PullIndicator } from './pull';
+import { themeReveal } from './motion';
 
 // one row of the chats / groups list
 function ChatRow({ avatar, title, subtitle, subtitleHot, time, unread, pinned, muted, locked, onOpen, menu, menuOpen, setMenuOpen, selectMode, selected, onToggle, onLongPress }) {
   const press = useRef(null);
+  const rowEl = useRef(null);
+  const sw = useRef({ x: 0, y: 0, dx: 0, on: false, dead: false });
   const startPress = () => { if (!onLongPress || selectMode) return; press.current = setTimeout(() => { press.current = null; onLongPress(); }, 550); };
   const stopPress = () => { if (press.current) { clearTimeout(press.current); press.current = null; } };
-  const click = () => (selectMode ? onToggle() : onOpen());
+  // glide: drag the row sideways. Left = chat options, right = select. Let go past the line to trigger; it springs back.
+  const swStart = (e) => { const t = e.touches[0]; Object.assign(sw.current, { x: t.clientX, y: t.clientY, dx: 0, on: false, dead: false }); startPress(); };
+  const swMove = (e) => {
+    const s = sw.current; if (s.dead || selectMode) return;
+    const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (!s.on) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { s.dead = true; stopPress(); return; }
+      if (Math.abs(dx) < 14) return;
+      s.on = true; stopPress();
+    }
+    s.dx = Math.max(-110, Math.min(110, dx * 0.7));
+    const el = rowEl.current; if (!el) return;
+    el.style.transition = 'none'; el.style.transform = `translateX(${s.dx}px)`;
+    el.dataset.swipe = s.dx < 0 ? 'left' : 'right'; el.classList.toggle('armed', Math.abs(s.dx) > 70);
+  };
+  const swEnd = () => {
+    stopPress();
+    const s = sw.current, el = rowEl.current;
+    if (el) { el.style.transition = ''; el.style.transform = ''; el.classList.remove('armed'); delete el.dataset.swipe; }
+    if (s.on && Math.abs(s.dx) > 70 && !selectMode) {
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* ignore */ } }
+      s.dead = true; s.ignoreClick = true; setTimeout(() => { s.ignoreClick = false; }, 400);
+      if (s.dx < 0) setMenuOpen(true); else if (onLongPress) onLongPress();
+    }
+    s.on = false;
+  };
+  const click = () => { if (sw.current.ignoreClick || sw.current.on) return; return selectMode ? onToggle() : onOpen(); };
   return (
-    <div className={`sc-row${pinned ? ' pinned' : ''}${selected ? ' picked' : ''}`} role="button" tabIndex={0} onClick={click} onKeyDown={(e) => { if (e.key === 'Enter') click(); }}
-      onTouchStart={startPress} onTouchEnd={stopPress} onTouchMove={stopPress} onTouchCancel={stopPress}
+    <div ref={rowEl} className={`sc-row${pinned ? ' pinned' : ''}${selected ? ' picked' : ''}`} role="button" tabIndex={0} onClick={click} onKeyDown={(e) => { if (e.key === 'Enter') click(); }}
+      onTouchStart={swStart} onTouchEnd={swEnd} onTouchMove={swMove} onTouchCancel={swEnd}
       onContextMenu={(e) => { if (onLongPress && !selectMode) { e.preventDefault(); onLongPress(); } }}>
+      <span className="m-swipe-hint l" aria-hidden="true">Select</span><span className="m-swipe-hint r" aria-hidden="true">Options</span>
       {selectMode && <span className={`sc-check${selected ? ' on' : ''}`} aria-hidden="true">{selected && <BiCheck />}</span>}
       {avatar}
       <div className="sc-row-main">
@@ -162,6 +193,8 @@ function Home() {
     } catch (e) { /* ignore */ }
   };
 
+  const bodyRef = useRef(null);
+  const pullState = usePullRefresh(bodyRef, () => refresh(), activeTab === 'chats' || activeTab === 'groups' || activeTab === 'calls');
   const refresh = async () => {
     if (loadingRef.current) return;
     loadingRef.current = true;
@@ -369,7 +402,7 @@ function Home() {
     setSelectedGroupMembers((prev) => (prev.includes(friendId) ? prev.filter((id) => id !== friendId) : [...prev, friendId]));
   };
 
-  const changeAppTheme = (key) => { setAppTheme(key); setAppThemeState(key); };
+  const changeAppTheme = (key) => themeReveal(() => { setAppTheme(key); setAppThemeState(key); });
 
   const enableNotifications = async () => {
     const p = await requestNotifyPermission();
@@ -620,7 +653,8 @@ function Home() {
 
         <h1 className="sc-title">{tabTitle}<small>{tabSub}</small></h1>
 
-        <div key={activeTab} className="sc-body hide-scroll tab-in">
+        <PullIndicator pull={pullState.pull} busy={pullState.busy} />
+        <div key={activeTab} ref={bodyRef} className="sc-body hide-scroll tab-in">
 
           {/* ------------------------------------------------ CHATS */}
           {activeTab === 'chats' && (

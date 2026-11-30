@@ -2,6 +2,19 @@
 // Add a new entry on top (with a new id) for every release.
 export const CHANGELOG = [
   {
+    id: '2026-11-30b', date: '30 Nov 2026', title: 'Chatzy now glides',
+    items: [
+      '👆 Swipe a chat left for options or right to select, and swipe a message right to reply',
+      '🖼️ Photos grow out of the chat when you open them',
+      '✈️ Send button flies, new messages rise from the bar, and typing shows dancing dots',
+      '⬇️ Pull down on your chats to refresh',
+      '❤️ Hearts burst in Reels, calls ripple while ringing, Kandy\'s orb breathes when she talks',
+      '🎨 Change the theme and it spreads out from where you tapped',
+      '🎉 Confetti for new accounts, scheduled messages and reminders',
+      '⏰ Kandy reminders ring your phone even when the app is closed',
+    ],
+  },
+  {
     id: '2026-11-30', date: '30 Nov 2026', title: 'Kandy can run your app',
     items: [
       '🧭 Ask Kandy to open a chat, a page, change the theme or the display size',

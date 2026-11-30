@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { confetti } from './confetti';
 import { createPortal } from 'react-dom';
 
 /* Full-screen "account created" celebration: a drawn check mark, confetti and a bouncing card.
@@ -33,6 +34,7 @@ const PIECES = Array.from({ length: 36 }, (_, i) => ({
 }));
 
 export default function AccountCreated({ username, onContinue }) {
+  useEffect(() => { const c = setTimeout(() => confetti(), 350); const c2 = setTimeout(() => confetti(window.innerWidth * 0.2, window.innerHeight * 0.5, 26), 750); const c3 = setTimeout(() => confetti(window.innerWidth * 0.8, window.innerHeight * 0.5, 26), 900); return () => { clearTimeout(c); clearTimeout(c2); clearTimeout(c3); }; }, []);
   useEffect(() => {
     const t = setTimeout(onContinue, 4500);
     return () => clearTimeout(t);

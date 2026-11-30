@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { confetti } from './confetti';
 import { BiMicrophone, BiMicrophoneOff, BiVideo, BiVideoOff, BiPhoneOff, BiCamera, BiDesktop } from 'react-icons/bi';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import api from './api';
@@ -103,7 +104,7 @@ export default function CallScreen({ info, name, onEnd, onError }) {
       setFacing(next);
     } catch (e) { onError('Camera flip aagala'); }
   };
-  const end = () => { if (endedRef.current) return; endedRef.current = true; onEnd(true); };
+  const end = () => { if (endedRef.current) return; endedRef.current = true; if (status === 'connected' && secs >= 60) confetti(); onEnd(true); };
 
   const peerName = info.is_group ? (name || 'Group call') : name;
   const tiles = Object.entries(remote);
