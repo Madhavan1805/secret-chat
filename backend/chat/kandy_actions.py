@@ -191,7 +191,7 @@ def process_due(limit=50):
     from .views import are_friends, blocked_between, get_or_create_direct_chat, notify_message
     from .push import send_push
     from .realtime import notify_users
-    if not cache.add('sched_tick', 1, 8):
+    if not cache.add('sched_tick', 1, 5):
         return 0
     done = 0
     with transaction.atomic():
@@ -201,7 +201,9 @@ def process_due(limit=50):
         for it in items:
             try:
                 if it.kind == 'reminder':
-                    send_push([it.owner_id], 'Reminder from Kandy', it.text, {'type': 'reminder'})
+                    # priority 10 = wake the phone right now (sound + vibration even when the app is closed or the phone is idle)
+                    send_push([it.owner_id], '⏰ Reminder', it.text, {'type': 'reminder'},
+                              extra={'priority': 10, 'android_visibility': 1, 'ttl': 3600})
                     notify_users([it.owner_id], 'reminder', text=it.text)
                 else:
                     if not it.receiver_id or not are_friends(it.owner, it.receiver_id) or blocked_between(it.owner_id, it.receiver_id):
