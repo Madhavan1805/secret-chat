@@ -58,6 +58,7 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
 
   // upload
   const [uploadFile, setUploadFile] = useState(null);
+  const [queue, setQueue] = useState([]);               // more photos / videos picked together, waiting their turn
   const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
   const [privacy, setPrivacy] = useState('all');
@@ -153,17 +154,23 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
   };
 
   // ---------------------------------------------------------- upload
-  const pickFile = (e) => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
+  const startFile = (f, keepPrivacy) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setUploadFile(f);
     setPreviewUrl(URL.createObjectURL(f));
     setCaption('');
-    setPrivacy('all');
+    if (!keepPrivacy) setPrivacy('all');
     setUploadError('');
     loadClose();
+  };
+  // several files can be picked at once (like WhatsApp); they are posted one after another
+  const pickFile = (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => /^(image|video)\//.test(f.type));
+    e.target.value = '';
+    if (!files.length) return;
+    if (uploadFile) { setQueue((q) => [...q, ...files]); return; }     // "add more" while one is already open
+    startFile(files[0]);
+    setQueue(files.slice(1));
   };
 
   const chooseSong = (sg) => {
@@ -180,24 +187,26 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
     setAudOpen(false);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setUploadFile(null);
+    setQueue([]);
     setPreviewUrl('');
     setCaption('');
     setUploadError('');
   };
 
-  const postStatus = async () => {
+  const postStatus = async (all) => {
     if (!uploadFile || posting) return;
     if (privacy === 'close' && closeIds.length === 0) { openClose('close'); return; }
     if (privacy === 'only' && onlyIds.length === 0) { openClose('only'); return; }
     setPosting(true);
     setUploadError('');
+    const send = async (file, cap, withSong) => {
     const fd = new FormData();
-    let out = uploadFile;
-    if (!uploadFile.type.startsWith('video') && editor.current?.isDirty()) out = await editor.current.exportFile();
+    let out = file;
+    if (withSong && !file.type.startsWith('video') && editor.current?.isDirty()) out = await editor.current.exportFile();
     fd.append('media_file', shortFile(out));
-    fd.append('caption', caption.trim());
+    fd.append('caption', cap);
     fd.append('privacy', privacy);
-    if (song && !uploadFile.type.startsWith('video')) {
+    if (withSong && song && !file.type.startsWith('video')) {
       if (song.file) fd.append('music_file', song.file); else fd.append('music_url', song.url);
       fd.append('music_title', song.title || '');
       fd.append('music_artist', song.artist || '');
@@ -205,9 +214,19 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
       fd.append('music_len', String(song.len || 15));
     }
     if (privacy === 'except' || privacy === 'only') (privacy === 'except' ? exceptIds : onlyIds).forEach((id) => fd.append('privacy_ids', id));
-    try {
       await api.post('statuses/', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      cancelUpload();
+    };
+    try {
+      await send(uploadFile, caption.trim(), true);
+      if (all) {
+        for (const f of queue) await send(f, '', false);       // the rest go out as they are, same audience
+        cancelUpload();
+      } else if (queue.length) {
+        const [nx, ...rest] = queue;
+        clearSong();
+        setQueue(rest);
+        startFile(nx, true);                                    // next one opens, same audience
+      } else cancelUpload();
       await refreshStatuses();
     } catch (e) { setUploadError(errMsg(e, 'Failed to upload status')); }
     setPosting(false);
@@ -401,7 +420,7 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
           </span>
         </div>
         <label htmlFor="status-upload" className="sc-iconbtn on" style={{ margin: 0, cursor: 'pointer' }} title="Add status" onClick={(e) => e.stopPropagation()} aria-label="Add status"><BiImageAdd /></label>
-        <input type="file" id="status-upload" className="d-none" accept="image/*,video/*" onChange={pickFile} />
+        <input type="file" id="status-upload" className="d-none" accept="image/*,video/*" multiple onChange={pickFile} />
         <button type="button" className="sc-dots" aria-label="Status options" aria-expanded={menuOpen} onClick={(e) => { e.stopPropagation(); setMenuOpen(!menuOpen); }}>
           <BiDotsVerticalRounded />
         </button>
@@ -460,7 +479,7 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
         <div className="d-flex justify-content-center" style={{ ...overlay, background: 'rgba(0,0,0,0.95)' }}>
           <div className="d-flex flex-column w-100" style={{ maxWidth: 440, height: '100%' }}>
             <div className="d-flex align-items-center justify-content-between p-3 flex-shrink-0">
-              <span className="text-white fw-bold">New status</span>
+              <span className="text-white fw-bold">New status{queue.length ? ` · 1 of ${queue.length + 1}` : ''}</span>
               <button className="btn btn-sm btn-dark rounded-circle" onClick={cancelUpload}><BiX className="fs-4" /></button>
             </div>
 
@@ -493,14 +512,20 @@ function StatusTab({ T, rowBg, me, currentUsername, friends, statuses, refreshSt
                 )
               )}
 
+              <div className="d-flex gap-2 mb-2">
+                <label htmlFor="status-more" className="st-song add" style={{ margin: 0, cursor: 'pointer' }}><BiImageAdd aria-hidden /><span className="t">Add more{queue.length ? ` (${queue.length} waiting)` : ''}</span></label>
+                <input type="file" id="status-more" className="d-none" accept="image/*,video/*" multiple onChange={pickFile} />
+                {queue.length > 0 && <button type="button" className="st-song add" disabled={posting} onClick={() => postStatus(true)}><BiSend aria-hidden /><span className="t">Post all {queue.length + 1}</span></button>}
+              </div>
+
               <div className="st-postrow">
                 <button type="button" className="st-aud" onClick={() => setAudOpen(true)} aria-label="Who can see this status">
                   <span aria-hidden>{curAud.icon}</span>
                   <span className="t">{curAud.label}{curCount !== null ? ` (${curCount})` : ''}</span>
                   <BiChevronDown />
                 </button>
-                <button type="button" className="st-post" disabled={posting} onClick={postStatus}>
-                  {posting ? 'Posting…' : <>Post <BiSend /></>}
+                <button type="button" className="st-post" disabled={posting} onClick={() => postStatus(false)}>
+                  {posting ? 'Posting…' : <>{queue.length ? 'Post & next' : 'Post'} <BiSend /></>}
                 </button>
               </div>
             </div>
