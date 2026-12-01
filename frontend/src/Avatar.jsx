@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { getPicUrl } from './config';
 
 // ring: undefined | 'new' | 'seen' | 'close'  - one solid ring
@@ -8,9 +8,16 @@ function SegRing({ size, n, seen, close }) {
   const gap = n > 1 ? Math.min(14, 120 / n) : 0;                 // degrees between arcs
   const span = 360 / n;
   const pt = (deg) => { const a = ((deg - 90) * Math.PI) / 180; return [c + r * Math.cos(a), c + r * Math.sin(a)]; };
-  const unseenColor = close ? '#3DDC97' : 'var(--accent)';
+  const gid = useId().replace(/:/g, '');
+  const unseenColor = `url(#rg${gid})`;
+  const live = seen < n;                                    // something unwatched: the colours slowly turn
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', inset: 0 }} aria-hidden="true">
+    <svg className={live ? 'm-ring-spin' : undefined} width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', inset: 0 }} aria-hidden="true">
+      <defs>
+        <linearGradient id={`rg${gid}`} x1="0" y1="0" x2="1" y2="1">
+          {close ? (<><stop offset="0" stopColor="#3DDC97" /><stop offset="1" stopColor="#17935f" /></>) : (<><stop offset="0" stopColor="#FF8795" /><stop offset="0.5" stopColor="#E03A50" /><stop offset="1" stopColor="#ffb15c" /></>)}
+        </linearGradient>
+      </defs>
       {Array.from({ length: n }, (_, i) => {
         const color = i < seen ? 'rgba(150,150,165,.6)' : unseenColor;
         if (n === 1) return <circle key={i} cx={c} cy={c} r={r} fill="none" stroke={color} strokeWidth={sw} />;

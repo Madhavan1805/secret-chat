@@ -141,6 +141,8 @@ function MessageBubbleInner({
   const rowRef = useRef(null);
   const [viewer, setViewer] = useState(false);
   const zoomFrom = useRef(null);
+  const [bigHeart, setBigHeart] = useState(null);
+  const heartTimer = useRef(null);
   const [statusOpen, setStatusOpen] = useState(false);       // tapped the status a reply was about
   const [picker, setPicker] = useState(false);               // "+" -> pick any emoji as a reaction
   const [expanded, setExpanded] = useState(false);         // long text: "Read more"
@@ -231,6 +233,7 @@ function MessageBubbleInner({
     likedAt.current = Date.now();
     const quick = getQuickReaction();
     burstAt(quick, x, y);
+    setBigHeart(quick); clearTimeout(heartTimer.current); heartTimer.current = setTimeout(() => setBigHeart(null), 900);
     if (!msg.reactions || msg.reactions[String(meId)] !== quick) onReact(msg, quick);
   };
 
@@ -256,9 +259,10 @@ function MessageBubbleInner({
         ? <span onClick={() => onSeenBy(msg)} style={{ cursor: 'pointer', fontSize: 11 }}> 👁 {n}</span>
         : <BsCheck size={14} />;
     }
-    if (msg.status === 'read') return <BsCheckAll size={15} color="#38bdf8" />;
-    if (msg.status === 'delivered') return <BsCheckAll size={15} />;
-    return <BsCheck size={14} />;
+    // the tick changes with a little pop: one grey tick -> two grey -> two blue
+    if (msg.status === 'read') return <span key="r" className="m-tick read"><BsCheckAll size={15} color="#38bdf8" /></span>;
+    if (msg.status === 'delivered') return <span key="d" className="m-tick"><BsCheckAll size={15} /></span>;
+    return <span key="s" className="m-tick"><BsCheck size={14} /></span>;
   };
 
   const act = (fn) => () => { setMenu(false); fn(); };
@@ -271,6 +275,7 @@ function MessageBubbleInner({
       style={{ transition: 'background .4s', background: highlighted ? 'rgba(250,204,21,0.25)' : 'transparent', borderRadius: 8 }}
     >
       <span className="m-reply-ico" aria-hidden="true">↩</span>
+      {bigHeart && <span className="m-bigheart" aria-hidden="true">{bigHeart}</span>}
       {isGroup && !isMe && <small style={{ color: T.accent, fontSize: 11, marginLeft: 6 }}>{msg.sender_name}</small>}
 
       <div
