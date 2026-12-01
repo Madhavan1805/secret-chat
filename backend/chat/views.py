@@ -361,8 +361,11 @@ class UserViewSet(viewsets.ModelViewSet):
     def heartbeat(self, request):
         now = timezone.now()
         CustomUser.objects.filter(pk=request.user.pk).update(last_seen=now, is_online=True)
-        CustomUser.objects.filter(last_seen__lt=now - timedelta(minutes=1)).update(
-            is_online=False, typing_with=None)
+        # Mark people offline who went quiet. One sweep every 20 s for the whole server is plenty (every heartbeat used to do it).
+        from django.core.cache import cache
+        if cache.add('offline_sweep', 1, 20):
+            CustomUser.objects.filter(is_online=True, last_seen__lt=now - timedelta(minutes=1)).update(
+                is_online=False, typing_with=None)
         Message.objects.filter(receiver=request.user, status='sent').update(status='delivered')
         try:
             from .kandy_actions import process_due
@@ -877,7 +880,7 @@ class MessageViewSet(viewsets.ModelViewSet):
             chat = get_object_or_404(Chat, id=chat_id, participants=user)
             ensure_unlocked(user, chat)
             purge_expired(chat)
-            return visible_to(base.filter(chat=chat), user).order_by('created_at')
+            return self._newest(visible_to(base.filter(chat=chat), user), base)
 
         if receiver_id:
             chat = get_direct_chat(user, receiver_id)
@@ -886,9 +889,18 @@ class MessageViewSet(viewsets.ModelViewSet):
                 purge_expired(chat)
             qs = base.filter(Q(sender=user, receiver_id=receiver_id) |
                              Q(sender_id=receiver_id, receiver=user))
-            return visible_to(qs, user).order_by('created_at')
+            return self._newest(visible_to(qs, user), base)
 
         return Message.objects.none()
+
+    def _newest(self, qs, base):
+        """Oldest-first list. With ?limit=N only the newest N come back, so a chat with thousands of messages
+        does not get fully loaded and re-sent every few seconds. Without ?limit you get everything, as before."""
+        limit = to_int(self.request.query_params.get('limit'))
+        if limit and limit > 0:
+            ids = list(qs.order_by('-created_at', '-id').values_list('id', flat=True)[:min(limit, 100000)])
+            return base.filter(id__in=ids).order_by('created_at')
+        return qs.order_by('created_at')
 
     # ----------------------------------------------------------- create
     def _file_extras(self):

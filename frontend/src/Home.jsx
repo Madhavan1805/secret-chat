@@ -309,6 +309,7 @@ function Home() {
     fetchActivity();
     const interval = setInterval(() => {
       tickRef.current += 1;
+      if (document.hidden) return;                    // app in the background: no polling
       // WebSocket connected -> only a slow safety refresh; otherwise poll every 3 s
       if (!isSocketOpen() || tickRef.current % 10 === 0) { refresh(); fetchStatuses(); fetchNotes(); }
     }, 3000);

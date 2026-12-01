@@ -210,12 +210,20 @@ function ChatView() {
     }
   };
 
+  const fetching = useRef(false);
+  const fetchAgain = useRef(false);
   const fetchMessages = async () => {
     const { friendId: f, groupId: g, locked: isLocked, unlocked: isUnlocked } = ids.current;
     if (!f && !g) return;
     if (isLocked && !isUnlocked) return;
+    // one request at a time: on a slow connection the 2-second poll must not stack up requests (that is what made the chat hang)
+    if (fetching.current) { fetchAgain.current = true; return; }
+    fetching.current = true;
     try {
-      const res = await api.get(g ? `messages/?chat=${g}` : `messages/?receiver=${f}`);
+      // only the newest messages are fetched (a long chat is not re-downloaded every few seconds); "Load older" raises the limit
+      const lim = Math.max(200, showCount + 120);
+      const res = await api.get(g ? `messages/?chat=${g}&limit=${lim}` : `messages/?receiver=${f}&limit=${lim}`);
+      if (ids.current.friendId !== f || ids.current.groupId !== g) return;     // you opened another chat meanwhile: this answer is stale
       if (Array.isArray(res.data)) {
         const sig = JSON.stringify(res.data);
         if (sig === msgSig.current) return;                // nothing changed: skip the re-render
@@ -250,6 +258,9 @@ function ChatView() {
       }
     } catch (e) {
       if (e?.response?.status === 423) setUnlocked(false);
+    } finally {
+      fetching.current = false;
+      if (fetchAgain.current) { fetchAgain.current = false; setTimeout(() => latest.current.fetchMessages(), 0); }
     }
   };
 
@@ -337,10 +348,14 @@ function ChatView() {
     } catch (e) { /* ignore */ }
   }, []);
 
+  // "Load older" asked for more than we have downloaded: fetch a bigger slice
+  useEffect(() => { if (showCount > 60) { msgSig.current = ''; latest.current.fetchMessages(); } }, [showCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ------------------------------------------------------------- polling
   useEffect(() => {
     const interval = setInterval(() => {
       tickRef.current += 1;
+      if (document.hidden) return;                              // app in the background: no polling
       if (!window.__chatManagerMounted && tickRef.current % 8 === 0) api.post('users/heartbeat/').catch(() => {});
       const open = isSocketOpen();
       if (!open || tickRef.current % 5 === 0) {
