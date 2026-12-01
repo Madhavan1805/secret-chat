@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BiPhone, BiPhoneOff } from 'react-icons/bi';
-import CallScreen from './CallScreen';
+// the call screen pulls in the whole LiveKit library (big), so it is only downloaded when a call actually starts
+const CallScreen = React.lazy(() => import('./CallScreen'));
 import api from './api';
 import { getToken, getMe, clearMe, errMsg } from './config';
 import { connectSocket, disconnectSocket, subscribe, isSocketOpen } from './socket';
@@ -63,6 +64,9 @@ export default function CallManager() {
       ringRef.current = { ctx, id: setInterval(beep, 1500) };
     } catch (e) { /* autoplay blocked - the popup still shows */ }
   };
+
+  // quietly download the call screen a few seconds after start, so the first call does not wait for it
+  useEffect(() => { const t = setTimeout(() => { import('./CallScreen').catch(() => {}); }, 6000); return () => clearTimeout(t); }, []);
 
   // ---------------------------------------------- login state watcher
   useEffect(() => {
@@ -287,8 +291,8 @@ export default function CallManager() {
       )}
 
       {active && (
-        <CallScreen key={active.room_id} info={active} name={active.name}
-          onEnd={() => endCall()} onError={(msg, fatal) => { flash(msg); if (fatal) endCall(); }} />
+        <React.Suspense fallback={null}><CallScreen key={active.room_id} info={active} name={active.name}
+          onEnd={() => endCall()} onError={(msg, fatal) => { flash(msg); if (fatal) endCall(); }} /></React.Suspense>
       )}
     </>
   );

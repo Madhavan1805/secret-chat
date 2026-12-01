@@ -228,6 +228,13 @@ class Message(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        # the chat screen, unread counts and the 'delivered' tick all filter on these
+        indexes = [
+            models.Index(fields=['chat', 'created_at'], name='msg_chat_created_idx'),
+            models.Index(fields=['receiver', 'status'], name='msg_recv_status_idx'),
+        ]
+
     def __str__(self):
         return f"{self.sender.username}: {self.content[:20] if self.content else self.message_type}"
 

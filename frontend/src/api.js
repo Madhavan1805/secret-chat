@@ -5,6 +5,7 @@ import { forgetAccount, wipeSession } from './accounts';
 const api = axios.create({
     // baseURL: 'http://127.0.0.1:8000/api/',
     baseURL: `${API_ORIGIN}/api/`,
+    timeout: 30000,          // a request that never answers must not hang a screen (or pile up behind the next poll)
 });
 
 api.interceptors.request.use(
@@ -13,6 +14,8 @@ api.interceptors.request.use(
         if (token) {
             config.headers.Authorization = `Token ${token}`;
         }
+        // photos, videos and voice notes can take longer on a slow connection
+        if (typeof FormData !== 'undefined' && config.data instanceof FormData && config.timeout === 30000) config.timeout = 180000;
         return config;
     },
     (error) => {
