@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { BiSearch, BiCheck, BiX, BiBell, BiUserPlus, BiLock, BiDotsVerticalRounded, BiPhoneCall, BiPhoneIncoming, BiPhoneOutgoing, BiVideo, BiChat, BiGroup, BiAperture, BiUser, BiQrScan, BiArchive, BiChevronRight, BiVolumeMute, BiPlus, BiMessageSquareDetail, BiMoviePlay, BiTrash, BiUserMinus, BiCheckCircle } from 'react-icons/bi';
 import FeedbackSheet from './Feedback';
@@ -25,6 +25,25 @@ import { forgetAccount, listAccounts, switchAccount, wipeSession } from './accou
 import { BsCheck, BsCheckAll } from 'react-icons/bs';
 import { usePullRefresh, PullIndicator } from './pull';
 import { themeReveal } from './motion';
+import { glassify } from './glass';
+import { arriveAvatar, leaveAvatar } from './shared';
+
+// grey shimmering rows shown while the very first load is on its way
+function SkelRows({ n = 6 }) {
+  return (
+    <div aria-hidden="true" aria-busy="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="sc-row sk-row">
+          <div className="sk" style={{ width: 52, height: 52, borderRadius: '50%', flexShrink: 0 }} />
+          <div style={{ flex: 1, display: 'grid', gap: 9, minWidth: 0 }}>
+            <div className="sk" style={{ height: 14, width: `${48 + ((i * 17) % 30)}%` }} />
+            <div className="sk" style={{ height: 11, width: `${70 - ((i * 11) % 28)}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // one row of the chats / groups list
 function ChatRow({ avatar, title, subtitle, subtitleHot, time, unread, pinned, muted, locked, onOpen, menu, menuOpen, setMenuOpen, selectMode, selected, onToggle, onLongPress }) {
@@ -59,7 +78,14 @@ function ChatRow({ avatar, title, subtitle, subtitleHot, time, unread, pinned, m
     }
     s.on = false;
   };
-  const click = () => { if (sw.current.ignoreClick || sw.current.on) return; return selectMode ? onToggle() : onOpen(); };
+  const avatarEl = () => (rowEl.current ? rowEl.current.querySelector('[data-avatar]') : null);
+  useLayoutEffect(() => { if (typeof title === 'string') arriveAvatar(title, avatarEl()); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const click = () => {
+    if (sw.current.ignoreClick || sw.current.on) return;
+    if (selectMode) return onToggle();
+    if (typeof title === 'string') leaveAvatar(title, avatarEl());       // the photo glides to the chat header
+    return onOpen();
+  };
   return (
     <div ref={rowEl} className={`sc-row${pinned ? ' pinned' : ''}${selected ? ' picked' : ''}`} role="button" tabIndex={0} onClick={click} onKeyDown={(e) => { if (e.key === 'Enter') click(); }}
       onTouchStart={swStart} onTouchEnd={swEnd} onTouchMove={swMove} onTouchCancel={swEnd}
@@ -77,7 +103,7 @@ function ChatRow({ avatar, title, subtitle, subtitleHot, time, unread, pinned, m
       </div>
       <div className="sc-row-end">
         <span className={`sc-row-time${unread > 0 && !muted ? ' hot' : ''}`}>{time}</span>
-        {unread > 0 && <span className={`sc-badge${muted ? ' muted' : ''}`}>{unread > 99 ? '99+' : unread}</span>}
+        {unread > 0 && <span key={unread} className={`sc-badge${muted ? ' muted' : ''}`}>{unread > 99 ? '99+' : unread}</span>}
       </div>
       {!selectMode && <button type="button" className="sc-dots" aria-label="Chat options" onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen ? null : true); }}>
         <BiDotsVerticalRounded />
@@ -121,6 +147,10 @@ function Home() {
   const [searchResults, setSearchResults] = useState([]);
 
   const [activeTab, setActiveTab] = useState('chats');
+  const tabIdx = ['chats', 'groups', 'status', 'calls', 'profile'].indexOf(activeTab);
+  const lastTabIdx = useRef(tabIdx);
+  const tabAnim = useRef('tab-in');
+  if (lastTabIdx.current !== tabIdx) { tabAnim.current = tabIdx < lastTabIdx.current ? 'tab-in-l' : 'tab-in'; lastTabIdx.current = tabIdx; }
   const [showArchived, setShowArchived] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showRequests, setShowRequests] = useState(false);
@@ -161,6 +191,7 @@ function Home() {
   const [notifPerm, setNotifPerm] = useState(notifyPermission());
 
   const loadingRef = useRef(false);
+  const [firstLoad, setFirstLoad] = useState(true);
   const debounceRef = useRef(null);
   const tickRef = useRef(0);
 
@@ -195,6 +226,12 @@ function Home() {
 
   const bodyRef = useRef(null);
   const pullState = usePullRefresh(bodyRef, () => refresh(), activeTab === 'chats' || activeTab === 'groups' || activeTab === 'calls');
+  // frosted-glass top bar: the list scrolls under it (re-applied whenever the tab or selection bar changes)
+  useEffect(() => {
+    const body = bodyRef.current;
+    const head = body && body.parentElement ? body.parentElement.querySelector(':scope > header.sc-top') : null;
+    return glassify(head, body);
+  }, [activeTab, sel, callSel]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = async () => {
     if (loadingRef.current) return;
     loadingRef.current = true;
@@ -242,6 +279,7 @@ function Home() {
       console.error('Failed to load home data:', error);
     } finally {
       loadingRef.current = false;
+      setFirstLoad(false);
     }
   };
 
@@ -643,7 +681,7 @@ function Home() {
           <div className="sc-top-actions">
             <button type="button" className="sc-iconbtn" style={{ position: 'relative' }} aria-label={`Notifications${bellCount ? ` (${bellCount})` : ''}`} onClick={() => setShowRequests(true)}>
               <BiBell />
-              {bellCount > 0 && <span className="sc-badge" style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, fontSize: 11 }}>{bellCount}</span>}
+              {bellCount > 0 && <span key={bellCount} className="sc-badge" style={{ position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, fontSize: 11 }}>{bellCount}</span>}
             </button>
             <button type="button" className="sc-iconbtn" aria-label="Find people" onClick={() => { setFindQuery(''); setShowFind(true); }}><BiUserPlus /></button>
           </div>
@@ -654,7 +692,7 @@ function Home() {
         <h1 className="sc-title">{tabTitle}<small>{tabSub}</small></h1>
 
         <PullIndicator pull={pullState.pull} busy={pullState.busy} />
-        <div key={activeTab} ref={bodyRef} className="sc-body hide-scroll tab-in">
+        <div key={activeTab} ref={bodyRef} className={`sc-body hide-scroll ${tabAnim.current}`}>
 
           {/* ------------------------------------------------ CHATS */}
           {activeTab === 'chats' && (
@@ -699,7 +737,8 @@ function Home() {
                 </div>
               )}
 
-              {friends.length === 0 && !ql && (
+              {firstLoad && friends.length === 0 && !ql && <SkelRows />}
+              {!firstLoad && friends.length === 0 && !ql && (
                 <div className="sc-empty">
                   <Logo size={72} style={{ margin: '0 auto' }} />
                   <b>No chats yet</b>

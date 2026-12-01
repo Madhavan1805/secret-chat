@@ -114,9 +114,9 @@ export default function AudioPlayer({ src, isMe, T }) {
         {playing ? <BiPause size={22} /> : <BiPlay size={22} />}
       </button>
       <div className="flex-grow-1" style={{ minWidth: 0 }}>
-        <div onClick={seek} style={{ display: 'flex', alignItems: 'center', gap: 2, height: 28, cursor: 'pointer' }} role="slider" aria-label="Seek" aria-valuenow={Math.round(progress)}>
+        <div onClick={seek} className={playing ? 'wv-live' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 2, height: 28, cursor: 'pointer' }} role="slider" aria-label="Seek" aria-valuenow={Math.round(progress)}>
           {bars.map((b, i) => (
-            <span key={i} style={{ flex: 1, height: `${Math.round(b * 100)}%`, minHeight: 3, borderRadius: 2, background: (i / BARS) * 100 < progress ? color : 'rgba(128,128,128,0.4)' }} />
+            <span key={i} style={{ '--i': i % 9, flex: 1, height: `${Math.round(b * 100)}%`, minHeight: 3, borderRadius: 2, background: (i / BARS) * 100 < progress ? color : 'rgba(128,128,128,0.4)' }} />
           ))}
         </div>
         <small style={{ fontSize: 10, opacity: 0.8 }}>{playing || current ? fmt(current) : fmt(duration)}</small>

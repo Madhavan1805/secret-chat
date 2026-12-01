@@ -37,7 +37,7 @@ export default function Avatar({ name, src, size = 40, T, online, emoji, ring })
     </div>
   );
   return (
-    <div className="position-relative flex-shrink-0" style={{ width: size, height: size }}>
+    <div className="position-relative flex-shrink-0" data-avatar="" style={{ width: size, height: size }}>
       {seg ? (
         <>
           <SegRing size={size} n={ring.n} seen={ring.seen} close={ring.close} />
@@ -45,7 +45,7 @@ export default function Avatar({ name, src, size = 40, T, online, emoji, ring })
         </>
       ) : ring ? <div className={`sc-ring ${ring === 'new' ? '' : ring}`}><div>{face}</div></div> : face}
       {online && (
-        <span style={{ position: 'absolute', right: 0, bottom: 0, width: Math.max(10, size * 0.27), height: Math.max(10, size * 0.27), borderRadius: '50%', background: 'var(--online, #3DDC97)', border: `2px solid ${T.bg}` }} />
+        <span className="sc-online" style={{ position: 'absolute', right: 0, bottom: 0, width: Math.max(10, size * 0.27), height: Math.max(10, size * 0.27), borderRadius: '50%', background: 'var(--online, #3DDC97)', border: `2px solid ${T.bg}` }} />
       )}
     </div>
   );

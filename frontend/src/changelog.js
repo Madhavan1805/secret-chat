@@ -2,6 +2,22 @@
 // Add a new entry on top (with a new id) for every release.
 export const CHANGELOG = [
   {
+    id: '2026-12-01', date: '1 Dec 2026', title: 'Chatzy feels alive',
+    items: [
+      '💨 Delete a message and it crumbles to dust',
+      '😂 Reactions fly from the bar and land on the message',
+      '🎆 Fireworks for New Year, Diwali and Pongal, hearts for "I love you", confetti for birthdays',
+      '🖼️ A friend\'s photo glides from the chat list into the chat, and back',
+      '🔓 The padlock opens when you unlock a chat',
+      '🧊 Frosted-glass top bar: chats scroll under it',
+      '🌌 The default chat background drifts with slow colour',
+      '🎙️ Voice note bars dance while playing',
+      '🟢 Online dots breathe, unread badges bounce, buttons press down and tick on phones',
+      '🎨 Kandy\'s orb changes mood: cool when thinking, pink when happy, red on errors',
+      '⏳ Shimmering placeholders while your chats load',
+    ],
+  },
+  {
     id: '2026-11-30b', date: '30 Nov 2026', title: 'Chatzy now glides',
     items: [
       '👆 Swipe a chat left for options or right to select, and swipe a message right to reply',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { BsCheckAll } from 'react-icons/bs';
 import { BiTrash, BiTimer, BiMicrophone, BiX, BiPhoneCall, BiVideo, BiDotsVerticalRounded, BiPlus, BiSearch, BiLock, BiArrowBack, BiSend, BiCheck, BiSmile, BiVolumeMute, BiImages, BiCamera, BiMap, BiFile, BiBarChartAlt2, BiCalendarEvent, BiCheckSquare, BiPencil, BiWallet, BiAlarm, BiTime, BiJoystick, BiPhotoAlbum, BiShow } from 'react-icons/bi';
@@ -26,8 +26,11 @@ import { useChatExtras } from './chatExtras';
 import { useBackClose } from './backClose';
 import { pushLogin } from './push';
 import { playSound } from './sounds';
-import { confetti } from './confetti';
-import { isCelebration } from './celebrate';
+import { celebrationKind, playCelebration } from './celebrate';
+import { dust } from './fx2';
+import { glassify } from './glass';
+import { arriveAvatar, leaveAvatar } from './shared';
+import LockOpen from './LockOpen';
 import EmojiPicker from './EmojiPicker';
 import ProfileModal from './ProfileModal';
 import { rainAll } from './fx';
@@ -69,6 +72,8 @@ function ChatView() {
   const [receiver, setReceiver] = useState(null);
   const [messages, setMessages] = useState([]);
   const [booting, setBooting] = useState(true);
+  const [opening, setOpening] = useState(false);
+  const contactRef = useRef('');
   const [notFound, setNotFound] = useState(false);
   const [unlocked, setUnlocked] = useState(true);
   const [pinEntry, setPinEntry] = useState('');
@@ -221,13 +226,14 @@ function ChatView() {
         const mineNow = ids.current.me?.id;
         if (celebSeen.current === null) celebSeen.current = new Set(res.data.map((m) => m.id));
         else {
-          let party = false;
+          let party = null;
           res.data.forEach((m) => {
             if (celebSeen.current.has(m.id)) return;
             celebSeen.current.add(m.id);
-            if (m.sender !== mineNow && m.message_type === 'text' && !m.time_lock && isCelebration(m.content)) party = true;
+            const kind = m.sender !== mineNow && m.message_type === 'text' && !m.time_lock ? celebrationKind(m.content) : null;
+            if (kind) party = kind;
           });
-          if (party) confetti();
+          if (party) playCelebration(party);
         }
         // double-tick / blue-tick sound when one of MY messages is delivered or read
         const mineId = ids.current.me?.id;
@@ -586,7 +592,8 @@ function ChatView() {
           setMessages((prev) => (prev.some((m) => m.id === response.data.id) ? prev : [...prev, response.data]));
           statusSeen.current.set(response.data.id, response.data.status);
           if (celebSeen.current) celebSeen.current.add(response.data.id);
-          if (msgType === 'text' && first && !sendMode?.unlock_at && isCelebration(text)) confetti();
+          const kind = msgType === 'text' && first && !sendMode?.unlock_at ? celebrationKind(text) : null;
+          if (kind) playCelebration(kind);
         }
         if (f) setSelectedFiles((prev) => prev.slice(1));          // this one is sent: the rest stay for a retry
         if (first) { setNewMessage(''); setReplyingTo(null); }
@@ -705,6 +712,7 @@ function ChatView() {
     try {
       if (v === 'everyone') await api.patch(`messages/${msg.id}/`, { is_deleted: true });
       else await api.post(`messages/${msg.id}/hide/`);
+      await dust(document.getElementById(`msg-${msg.id}`));            // crumbles to dust, then the row goes
       setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       playSound('delete');
     } catch (e) { ask({ type: 'alert', title: errMsg(e, 'Delete failed') }); }
@@ -909,6 +917,9 @@ function ChatView() {
     try {
       await api.post('chats/unlock/', { chat_id: meta.chat_id, pin: pinEntry });
       setPinEntry('');
+      setOpening(true);                                                // the padlock opens before the chat appears
+      await new Promise((r) => setTimeout(r, window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700));
+      setOpening(false);
       ids.current = { ...ids.current, unlocked: true };
       setUnlocked(true);
       await fetchMeta();
@@ -1140,6 +1151,18 @@ function ChatView() {
   const vars = themeVars(T);
   useEffect(() => { paintPage(T); }, [T.bg]);
 
+  // ---- polish: the friend's photo glides in from the chat list (and back out), and the top bar is frosted glass ----
+  contactRef.current = contactName;
+  useLayoutEffect(() => {
+    if (booting || notFound) return;
+    arriveAvatar(contactName, document.querySelector('.sc-chat-id [data-avatar]'));
+  }, [booting, notFound]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => () => { leaveAvatar(contactRef.current, document.querySelector('.sc-chat-id [data-avatar]')); }, []);
+  useEffect(() => {
+    if (booting || notFound || !unlocked) return undefined;
+    return glassify(document.querySelector('.sc-chat-top'), chatContainerRef.current);
+  }, [booting, notFound, unlocked]);
+
   if (booting || notFound) {
     return (
       <div className={shellClass} style={{ ...vars, alignItems: 'center' }}>
@@ -1158,8 +1181,8 @@ function ChatView() {
       <div className={shellClass} style={vars}>
         <style>{THEME_CSS}</style>
         <div className="sc-card" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 28, gap: 6 }}>
-          <Logo size={84} />
-          <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, margin: '14px 0 2px' }}>{contactName} is locked</h2>
+          {opening ? <LockOpen size={84} /> : <Logo size={84} />}
+          <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24, margin: '14px 0 2px' }}>{opening ? 'Unlocked' : `${contactName} is locked`}</h2>
           <p style={{ color: 'var(--sub)', margin: 0 }}>Enter this chat's 4-digit PIN</p>
           <form onSubmit={submitPin} style={{ width: '100%', maxWidth: 260 }}>
             <input autoFocus type="password" inputMode="numeric" maxLength={4} value={pinEntry} placeholder="••••" aria-label="Chat PIN"
@@ -1345,7 +1368,7 @@ function ChatView() {
 
         {/* ---------------------------------------------------------- messages */}
         <div
-          className="sc-msgs hide-scroll"
+          className={`sc-msgs hide-scroll${Object.keys(extras.wallpaperStyle || {}).length ? '' : ' sc-aurora'}`}
           style={extras.wallpaperStyle}
           ref={chatContainerRef}
           onScroll={handleScroll}

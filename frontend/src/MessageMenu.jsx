@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { flyEmoji } from './fx2';
 
 // Long-press menu of a message: reaction pill on top, a preview of the message, then a tidy grid of actions.
 // Hold any emoji (built-in or one of my own) and it grows and wiggles; when it is ready it is sent and rains.
@@ -22,7 +23,7 @@ const themeFromScreen = () => {
 // the menu is a portal, but React still bubbles its events to the message row (long-press / swipe / double-tap): keep them here
 const stop = (e) => e.stopPropagation();
 
-export default function MessageMenu({ preview, isMe, reactions, mine, showReactions, items, onReact, onFire, onMore, onClose }) {
+export default function MessageMenu({ targetId, preview, isMe, reactions, mine, showReactions, items, onReact, onFire, onMore, onClose }) {
   const [holding, setHolding] = useState('');
   const [vars] = useState(themeFromScreen);
   const timer = useRef(null);
@@ -42,10 +43,12 @@ export default function MessageMenu({ preview, isMe, reactions, mine, showReacti
     }, HOLD_MS);
   };
   const cancel = () => { clearTimeout(timer.current); setHolding(''); };
-  const up = (emoji) => {
+  const up = (emoji, el) => {
     const wasFired = fired.current;
     cancel();
-    if (!wasFired) onReact(emoji);
+    if (wasFired) return;
+    try { if (el && targetId != null) flyEmoji(emoji, el.getBoundingClientRect(), document.getElementById(`msg-${targetId}`)); } catch (err) { /* decoration only */ }
+    onReact(emoji);
   };
 
   return createPortal(
@@ -58,7 +61,7 @@ export default function MessageMenu({ preview, isMe, reactions, mine, showReacti
             {reactions.map((e) => (
               <button key={e} type="button" aria-label={`React ${e}. Hold to send it raining`}
                 className={`mm-emoji ${holding === e ? 'mm-hold' : ''} ${mine === e ? 'mm-mine' : ''}`}
-                onPointerDown={(ev) => down(ev, e)} onPointerUp={() => up(e)}
+                onPointerDown={(ev) => down(ev, e)} onPointerUp={(ev) => up(e, ev.currentTarget)}
                 onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(ev) => ev.preventDefault()}>{e}</button>
             ))}
             <button type="button" className="mm-emoji mm-plus" aria-label="More reactions" onClick={onMore}>+</button>
