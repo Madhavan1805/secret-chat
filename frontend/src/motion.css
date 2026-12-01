@@ -41,7 +41,7 @@
 /* ---- chat bubbles pop in; your own slide up from the right ---- */
 .sc-bubble { animation: m-bubble .28s var(--m-spring) backwards; transform-origin: bottom left; }
 .sc-bubble.mine { transform-origin: bottom right; }
-@keyframes m-bubble { from { opacity: 0; transform: scale(.86) translateY(8px); } }
+@keyframes m-bubble { from { opacity: 0; transform: scale(.86) translateY(8px); filter: blur(6px); } to { filter: blur(0); } }
 .sc-badge { animation: m-badge .45s var(--m-spring) backwards; }
 @keyframes m-badge { from { transform: scale(0); } }
 
@@ -101,7 +101,7 @@
 .sc-seal-btn.stamp svg { animation: m-fly .55s var(--m-out); }
 @keyframes m-fly { 0% { transform: none; opacity: 1; } 40% { transform: translate(18px, -18px) scale(.6); opacity: 0; } 41% { transform: translate(-14px, 14px) scale(.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .sc-bubble.mine { animation-name: m-bubble-mine; animation-duration: .36s; }
-@keyframes m-bubble-mine { from { opacity: 0; transform: translate(22px, 34px) scale(.85); } }
+@keyframes m-bubble-mine { from { opacity: 0; transform: translate(22px, 34px) scale(.85); filter: blur(6px); } to { filter: blur(0); } }
 
 /* typing: three dots dance next to the word */
 .m-typing { display: inline-flex; align-items: baseline; gap: 1px; }
@@ -148,4 +148,59 @@
 @media (prefers-reduced-motion: reduce) {
   .m-xfade, .rl-act.on .m-like, .cl-avatar.cl-pulse::before, .cl-avatar.cl-pulse::after, .m-orb-on, .m-typing i, .sc-seal-btn.stamp svg, .m-pull.busy .m-pull-seal, .sc-row.armed .m-swipe-hint { animation: none !important; }
   .m-confetti { display: none; }
+}
+
+
+/* =====================  round 3: more polish  ===================== */
+
+/* tabs: content slides in from the side you are moving towards */
+.tab-in-l { animation: m-tab-l .32s var(--m-out) backwards; }
+@keyframes m-tab-l { from { opacity: 0; transform: translateX(-18px); } }
+
+/* online dot breathes */
+.sc-online { animation: m-online 2.6s ease-in-out infinite; }
+@keyframes m-online { 0% { box-shadow: 0 0 0 0 rgba(61, 220, 151, .55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(61, 220, 151, 0); } }
+
+/* every button gives a little under the finger (uses the separate `scale` property, so it never fights a button's own transform) */
+button { transition: scale .18s var(--m-spring); }
+button:not(:disabled):not(.mm-emoji):active { scale: .94; }
+
+/* voice notes: the bars dance while it plays */
+.wv-live > span { animation: m-wave .9s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 55ms); transform-origin: center; }
+@keyframes m-wave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.45); } }
+
+/* frosted-glass top bar (content scrolls under it) */
+.glass-top { background: color-mix(in srgb, var(--panel, var(--bg, #14101c)) 62%, transparent) !important; -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); box-shadow: 0 1px 0 color-mix(in srgb, var(--line, rgba(255,255,255,.1)) 70%, transparent); }
+
+/* default chat wallpaper: very slow drifting colour */
+.sc-aurora { background-image: linear-gradient(125deg, color-mix(in srgb, var(--accent, #7a4dff) 13%, transparent), transparent 38%, color-mix(in srgb, var(--mine, #7a4dff) 11%, transparent) 68%, transparent 100%); background-size: 320% 320%; animation: m-aurora 26s ease-in-out infinite alternate; }
+@keyframes m-aurora { from { background-position: 0% 20%; } to { background-position: 100% 80%; } }
+
+/* firework sparks */
+.fx2-spark { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; will-change: transform; box-shadow: 0 0 8px currentColor; }
+
+/* padlock that opens */
+.lk-open { display: grid; place-items: center; }
+.lk-open svg { width: 100%; height: 100%; overflow: visible; }
+.lk-body { fill: var(--accent, #E03A50); }
+.lk-hole { fill: #fff; opacity: .9; }
+.lk-shackle { fill: none; stroke: var(--accent, #E03A50); stroke-width: 6; stroke-linecap: round; transform-origin: 44px 28px; animation: lk-up .6s .1s cubic-bezier(.3, 1.5, .5, 1) forwards; }
+.lk-open { animation: lk-pop .5s .55s ease-in forwards; }
+@keyframes lk-up { 0% { transform: none; } 55% { transform: translateY(-9px) rotate(0deg); } 100% { transform: translateY(-9px) rotate(-26deg); } }
+@keyframes lk-pop { to { transform: scale(1.18); opacity: 0; } }
+
+/* Kandy's orb has moods: thinking (cool and slow), happy (hops), error (shakes once) */
+.m-orb-think { animation: m-orb 1.9s ease-in-out infinite; box-shadow: 0 0 0 0 rgba(79,140,255,.5); }
+.m-orb-happy { animation: m-hop-orb .7s var(--m-spring) infinite alternate; }
+@keyframes m-hop-orb { to { transform: translateY(-4px) scale(1.06); } }
+.m-orb-err { animation: m-shake .5s ease 1; }
+@keyframes m-shake { 0%, 100% { transform: none; } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+
+/* placeholder rows while the first load is on its way */
+.sk-row { pointer-events: none; animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-in-l, .sc-online, .wv-live > span, .sc-aurora, .lk-shackle, .lk-open, .m-orb-think, .m-orb-happy, .m-orb-err { animation: none !important; }
+  .lk-shackle { transform: translateY(-9px) rotate(-26deg); }
+  button { transition: none; }
 }

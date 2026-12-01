@@ -398,7 +398,7 @@ export default function Kandy() {
       <style>{KD_CSS}</style>
       <header className="kd-head">
         <button type="button" className="sc-iconbtn" aria-label="Back" onClick={() => { endLive(); navigate('/home'); }}><BiArrowBack /></button>
-        <KandyOrb size={40} active={busy} />
+        <KandyOrb size={40} mood={err ? 'error' : busy ? 'thinking' : undefined} />
         <div className="kd-title"><b>Kandy</b><small>{busy ? 'typing…' : 'AI friend'}</small></div>
         <button type="button" className="kd-livebtn" onClick={startLive} aria-label="Start live voice conversation"><KandyOrb size={20} /> Live</button>
         <button type="button" className={`sc-iconbtn${speakOn ? ' on' : ''}`} aria-label={speakOn ? 'Turn voice replies off' : 'Turn voice replies on'} aria-pressed={speakOn} onClick={toggleSpeak}>{speakOn ? <BiVolumeFull /> : <BiVolumeMute />}</button>
@@ -515,7 +515,7 @@ export default function Kandy() {
       {live && (
         <div className="kd-live" data-state={liveState} role="region" aria-label="Live conversation with Kandy">
           <button type="button" className="kd-live-orb" onClick={interrupt} aria-label={liveState === 'speaking' ? 'Tap to interrupt Kandy' : 'Kandy'}>
-            <i className="kd-ring" /><i className="kd-ring r2" /><KandyOrb size={64} active={liveState === 'speaking'} />
+            <i className="kd-ring" /><i className="kd-ring r2" /><KandyOrb size={64} mood={err ? 'error' : liveState === 'speaking' ? 'happy' : liveState === 'thinking' ? 'thinking' : undefined} active={liveState === 'listening'} />
           </button>
           <div className="kd-live-mid">
             <div className="kd-live-state">{{ listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking · tap orb to interrupt', paused: 'Mic paused' }[liveState]}</div>

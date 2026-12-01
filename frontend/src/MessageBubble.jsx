@@ -424,6 +424,7 @@ function MessageBubbleInner({
 
       {menu && (
         <MessageMenu
+          targetId={msg.id}
           isMe={isMe}
           preview={previewText}
           showReactions={!isViewOnce && !msg.is_screenshot}

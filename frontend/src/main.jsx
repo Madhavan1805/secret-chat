@@ -5,6 +5,7 @@ import App from './App.jsx'
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './design.css';
 import './motion.css';
+import './haptics';
 import { setupViewport } from './viewport';
 import { applyUiScale } from './uiScale';
 import { paintPage, resolveTheme, getAppTheme, applyTypography } from './theme';
