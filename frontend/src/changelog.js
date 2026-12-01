@@ -2,6 +2,19 @@
 // Add a new entry on top (with a new id) for every release.
 export const CHANGELOG = [
   {
+    id: '2026-12-01b', date: '1 Dec 2026', title: 'Chat touches',
+    items: [
+      '⬇️ A round button takes you to the newest message, with a count of what you missed',
+      '↩️ Deleted a message by mistake? Tap Undo or shake your phone within 6 seconds',
+      '✔️ Ticks pop and glow blue when your message is seen',
+      '❤️ Double-tap a message for a big heart',
+      '✨ Your new messages catch the light as they arrive',
+      '🌈 Status rings are colourful and turn while there is something new',
+      '🎙️ Hold the mic to record, let go to send, slide left to cancel',
+      '🔮 Pull to refresh now spins Kandy\'s orb',
+    ],
+  },
+  {
     id: '2026-12-01', date: '1 Dec 2026', title: 'Chatzy feels alive',
     items: [
       '💨 Delete a message and it crumbles to dust',

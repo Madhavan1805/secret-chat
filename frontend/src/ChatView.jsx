@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { BsCheckAll } from 'react-icons/bs';
-import { BiTrash, BiTimer, BiMicrophone, BiX, BiPhoneCall, BiVideo, BiDotsVerticalRounded, BiPlus, BiSearch, BiLock, BiArrowBack, BiSend, BiCheck, BiSmile, BiVolumeMute, BiImages, BiCamera, BiMap, BiFile, BiBarChartAlt2, BiCalendarEvent, BiCheckSquare, BiPencil, BiWallet, BiAlarm, BiTime, BiJoystick, BiPhotoAlbum, BiShow } from 'react-icons/bi';
+import { BiChevronDown, BiTrash, BiTimer, BiMicrophone, BiX, BiPhoneCall, BiVideo, BiDotsVerticalRounded, BiPlus, BiSearch, BiLock, BiArrowBack, BiSend, BiCheck, BiSmile, BiVolumeMute, BiImages, BiCamera, BiMap, BiFile, BiBarChartAlt2, BiCalendarEvent, BiCheckSquare, BiPencil, BiWallet, BiAlarm, BiTime, BiJoystick, BiPhotoAlbum, BiShow } from 'react-icons/bi';
 import AttachSheet from './AttachSheet';
 const CameraCapture = React.lazy(() => import('./CameraCapture'));
 import MediaPreview from './MediaPreview';
@@ -141,6 +141,8 @@ function ChatView() {
   const chatContainerRef = useRef(null);
   const prevMessagesLength = useRef(0);
   const isUserScrolling = useRef(false);
+  const [showJump, setShowJump] = useState(false);       // the round 'go to newest' button
+  const [unseen, setUnseen] = useState(0);               // new messages that arrived while you were reading older ones
   const mediaRecorderRef = useRef(null);
   const recordingIntervalRef = useRef(null);
   const cancelRecordRef = useRef(false);
@@ -448,6 +450,9 @@ function ChatView() {
     if (chatContainerRef.current) {
       const { scrollTop, scrollHeight, clientHeight } = chatContainerRef.current;
       isUserScrolling.current = scrollHeight - scrollTop - clientHeight > 100;
+      const far = scrollHeight - scrollTop - clientHeight > 320;
+      setShowJump((v) => (v === far ? v : far));
+      if (!far) setUnseen(0);
     }
   };
 
@@ -461,6 +466,7 @@ function ChatView() {
     if (messages.length > prevMessagesLength.current) {
       const first = prevMessagesLength.current === 0;
       if (first || !isUserScrolling.current) scrollToBottom(!first);
+      else setUnseen((u) => u + (messages.length - prevMessagesLength.current));
     }
     prevMessagesLength.current = messages.length;
   }, [messages]);
@@ -662,6 +668,28 @@ function ChatView() {
     } catch (error) { await handleSendError(error, 'Failed to send audio!'); }
   };
 
+  // Hold the mic: it records while you hold. Let go to send, slide left to cancel. A quick tap still starts hands-free recording.
+  const [slide, setSlide] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const buzz = (p) => { if (navigator.vibrate) { try { navigator.vibrate(p); } catch (e) { /* ignore */ } } };
+  const micDown = (e) => {
+    if (e.button > 0 || isRecording) return;
+    const h = { t0: Date.now(), x0: e.clientX, slid: false };
+    setHolding(true); setSlide(0); buzz(14);
+    startRecording();
+    const mv = (ev) => {
+      const dx = Math.max(-150, Math.min(0, ev.clientX - h.x0));
+      setSlide(dx);
+      if (dx < -90 && !h.slid) { h.slid = true; buzz([10, 30, 10]); } else if (dx > -70 && h.slid) { h.slid = false; buzz(8); }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      setHolding(false); setSlide(0);
+      if (Date.now() - h.t0 < 450) return;                  // a tap: keep recording hands-free
+      if (h.slid) { buzz([30, 40, 30]); cancelRecording(); } else { buzz(12); sendRecording(); }
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  };
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -702,6 +730,31 @@ function ChatView() {
     try { await api.post(`messages/${msg.id}/react/`, { emoji }); fetchMessages(); } catch (e) { /* ignore */ }
   };
 
+  // delete with undo
+  const pendingRef = useRef(null);
+  const [pendingDel, setPendingDel] = useState(null);
+  const [hiddenIds, setHiddenIds] = useState(() => new Set());
+  const flushPending = () => { const p = pendingRef.current; if (p) { clearTimeout(p.timer); pendingRef.current = null; p.commit(); } };
+  const undoDelete = () => {
+    const p = pendingRef.current; if (!p) return;
+    clearTimeout(p.timer); pendingRef.current = null;
+    setHiddenIds((h) => { const n = new Set(h); n.delete(p.id); return n; });
+    setPendingDel(null);
+    if (navigator.vibrate) { try { navigator.vibrate([20, 40, 20]); } catch (e) { /* ignore */ } }
+  };
+  useEffect(() => {                         // shake the phone = undo
+    if (!pendingDel) return undefined;
+    let last = 0;
+    const onMotion = (e) => {
+      const a = e.accelerationIncludingGravity; if (!a) return;
+      const g = Math.abs(a.x || 0) + Math.abs(a.y || 0) + Math.abs(a.z || 0);
+      const now = Date.now();
+      if (g > 38 && now - last > 600) { last = now; undoDelete(); }
+    };
+    window.addEventListener('devicemotion', onMotion);
+    return () => window.removeEventListener('devicemotion', onMotion);
+  }, [pendingDel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { flushPending(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onDelete = async (msg) => {
     const isSender = msg.sender === me?.id;
     const choices = [];
@@ -710,10 +763,22 @@ function ChatView() {
     const v = await ask({ type: 'choice', title: 'Message Options', choices });
     if (!v) return;
     try {
-      if (v === 'everyone') await api.patch(`messages/${msg.id}/`, { is_deleted: true });
-      else await api.post(`messages/${msg.id}/hide/`);
-      await dust(document.getElementById(`msg-${msg.id}`));            // crumbles to dust, then the row goes
-      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      // It crumbles away now, but is only really deleted after 6 seconds: tap Undo or shake the phone to bring it back.
+      await dust(document.getElementById(`msg-${msg.id}`));
+      flushPending();
+      const commit = async () => {
+        try {
+          if (v === 'everyone') await api.patch(`messages/${msg.id}/`, { is_deleted: true });
+          else await api.post(`messages/${msg.id}/hide/`);
+          setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        } catch (e) { ask({ type: 'alert', title: errMsg(e, 'Delete failed') }); }
+        setPendingDel((p) => (p && p.id === msg.id ? null : p));
+        setHiddenIds((h) => { const n = new Set(h); n.delete(msg.id); return n; });
+      };
+      const timer = setTimeout(() => { pendingRef.current = null; commit(); }, 6000);
+      pendingRef.current = { id: msg.id, timer, commit };
+      setHiddenIds((h) => new Set(h).add(msg.id));
+      setPendingDel({ id: msg.id });
       playSound('delete');
     } catch (e) { ask({ type: 'alert', title: errMsg(e, 'Delete failed') }); }
   };
@@ -1126,13 +1191,14 @@ function ChatView() {
   const nowMs = Date.now();
   const visibleAll = useMemo(() => messages.filter((m) => {
     if (!m) return false;
+    if (hiddenIds.has(m.id)) return false;
     if ((m.content || '').startsWith('[VIEW_ONCE]') && localStorage.getItem(`viewed_once_${m.id}`) === 'true') return false;
     if (dTime > 0 && dStarted && m.message_type !== 'system') {
       const created = new Date(m.created_at).getTime();
       if (created >= dStarted && nowMs - created > dTime * 1000) return false;
     }
     return true;
-  }), [messages, dTime, dStarted, tick]);
+  }), [messages, dTime, dStarted, tick, hiddenIds]);
   void tick;
   const hiddenOlder = Math.max(0, visibleAll.length - showCount);
   const visible = hiddenOlder ? visibleAll.slice(-showCount) : visibleAll;
@@ -1408,7 +1474,21 @@ function ChatView() {
             );
           })}
           <div ref={messagesEndRef} />
+          {showJump && (
+            <div className="m-jump-wrap">
+              <button type="button" className="m-jump" aria-label={unseen ? `${unseen} new messages, go to newest` : 'Go to newest message'} onClick={() => { scrollToBottom(true); setUnseen(0); }}>
+                <BiChevronDown />{unseen > 0 && <span className="m-jump-n">{unseen > 99 ? '99+' : unseen}</span>}
+              </button>
+            </div>
+          )}
         </div>
+        {pendingDel && (
+          <div className="m-undo" role="status">
+            <span>Message deleted</span>
+            <button type="button" onClick={undoDelete}>Undo</button>
+            <small>or shake</small>
+          </div>
+        )}
 
         {/* ---------------------------------------------------------- composer */}
         {meta?.blocked_by_me ? (
@@ -1509,7 +1589,8 @@ function ChatView() {
             {isRecording ? (
               <div className="sc-pill" style={{ alignItems: 'center', padding: '8px 10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, color: '#ff7d8c', fontWeight: 700 }}>
-                  <span className="blink-anim" style={{ width: 10, height: 10, borderRadius: '50%', background: '#ff4d6a' }} />{formatRec(recordingTime)}
+                  <span className="m-mic-dot"><i /><i /><b /></span>{formatRec(recordingTime)}
+                  {holding && <span className={`m-slide-hint${slide < -90 ? ' bad' : ''}`} style={{ transform: `translateX(${slide * 0.6}px)`, opacity: Math.max(0.25, 1 + slide / 130) }}>{slide < -90 ? 'Release to cancel' : '‹ Slide to cancel'}</span>}
                 </div>
                 <button type="button" className="sc-tool" onClick={cancelRecording} aria-label="Cancel recording"><BiTrash /></button>
                 <button type="button" className="sc-tool on" onClick={sendRecording} aria-label="Send voice message"><BsCheckAll /></button>
@@ -1542,7 +1623,7 @@ function ChatView() {
                 ) : (
                   <>
                   <button type="button" className="sc-iconbtn" style={{ width: 46, height: 46 }} onClick={() => setShowCamera(true)} aria-label="Camera"><BiCamera /></button>
-                  <button type="button" className="sc-iconbtn" style={{ width: 46, height: 46, background: 'var(--mine)', color: 'var(--mine-text)' }} onClick={startRecording} aria-label="Record voice message"><BiMicrophone /></button>
+                  <button type="button" className="sc-iconbtn" style={{ width: 46, height: 46, background: 'var(--mine)', color: 'var(--mine-text)', touchAction: 'none', userSelect: 'none' }} onPointerDown={micDown} onContextMenu={(e) => e.preventDefault()} aria-label="Record voice message" title="Hold to record"><BiMicrophone /></button>
                   </>
                 )}
               </div>
